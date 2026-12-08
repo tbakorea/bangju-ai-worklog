@@ -30,7 +30,25 @@ const server=spawn('python3',['-m','http.server','8799'],{cwd:require('node:path
   assert.deepEqual(result,{selected:'beyond-shared-manager',persisted:'beyond-shared-manager',readOnly:true,disabled:true,loginSelection:'beyond-company-leader'});
   await page.evaluate(()=>window.eval(`state.selectedEmployeeId='beyond-shared-manager';renderEntries();`));
   await page.screenshot({path:`/tmp/coworker-fixed-${width}.png`,fullPage:true});
+  await page.evaluate(()=>window.eval(`
+   authState.user={id:'qa-chu',email:'l9900820@naver.com'};
+   state.profile={...state.profile,email:'l9900820@naver.com',org:'(주)비욘드컴퍼니',workplace:'공유사업부',name:'추소영',role:'매니저',approvalStatus:'approved',accessPreset:'employee',permissions:{worklogSite:true,fitnessStaffRead:false}};
+   normalizeState();switchView('beyond-log');
+   // Simulate successful remote arrival; this must exercise the hydration normalization path.
+   loadCoworkerWorklogsForDate=async()=>true;
+   hasLoadedWorklogContent=()=>false;
+   hasFreshVisibleWorklogEmployeeRecord=()=>false;
+  `));
+  for (const target of ['beyond-company-leader','beyond-fitness-manager']) {
+   await page.locator('[data-worklog-panel="memo"]').click();
+   assert.deepEqual(await page.locator('[data-coworker-site]').evaluateAll(es=>es.map(e=>e.dataset.coworkerSite)),['beyond','fitness']);
+   await page.screenshot({path:`/tmp/coworker-groups-${width}.png`,fullPage:true});
+   await page.locator(`[data-coworker-worklog-open="${target}"]`).click();
+   await page.waitForTimeout(150);
+   const remoteResult=await page.evaluate(()=>window.eval(`({selected:state.selectedEmployeeId,readonly:!canEditCurrentWorklog('beyond-log')})`));
+   assert.deepEqual(remoteResult,{selected:target,readonly:true});
+  }
   await page.close();
  }
- console.log('Kim coworker selection, repeated save, read-only editing, login reset: phone/iPad/desktop passed');
+ console.log('Kim/Chu coworker selection, remote arrival, workplace groups, read-only editing, login reset: phone/iPad/desktop passed');
 }finally{await browser?.close();server.kill();}})().catch(e=>{console.error(e);process.exitCode=1});

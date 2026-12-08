@@ -14077,7 +14077,12 @@ async function hydrateReadonlyWorklogOnDemand(employeeId = "", view = activeView
     markVisibleWorklogEmployeeRecord(employeeId, dateKey);
   }
   if (changed) {
+    // Remote normalization must not navigate away from the authorized reader selection.
+    const selectedId = state.selectedEmployeeId;
+    const canKeepSelection = getWorklogEmployeeIdsForView(activeView).includes(selectedId)
+      && (canAccessWorklogOverview() || selectedId === getMappedProfileEmployeeId());
     normalizeState();
+    if (canKeepSelection) state.selectedEmployeeId = selectedId;
     if (view === activeView) renderEntries();
   }
   renderAuthStatus();
@@ -18166,7 +18171,6 @@ function renderSharedWorklogPanels(log = getSelectedLog()) {
   if (commonChanged) saveState({ fastSave: true });
 
   const coworkerRows = getCoworkerEmployeesForWorklog(selectedEmployee, activeView)
-    .slice(0, 8)
     .map((employee) => {
       const dayLog = getEmployeeLogForDate(employee.id, dateKey);
       const tasks = (dayLog.tasks || []).filter(isActiveTask).slice(0, 3);
@@ -18175,8 +18179,17 @@ function renderSharedWorklogPanels(log = getSelectedLog()) {
     });
   const coworkerCount = document.getElementById("coworkerWorklogCount");
   if (coworkerCount) coworkerCount.textContent = String(coworkerRows.length);
+  const coworkerGroups = [
+    { id: "bangju", label: "방주" },
+    { id: "beyond", label: "비욘드컴퍼니" },
+    { id: "fitness", label: "비욘드 피트니스" },
+  ].map((group) => ({ ...group, rows: coworkerRows.filter((row) => getStaffSiteGroupForEmployee(row.employee)?.id === group.id) }))
+    .filter((group) => group.rows.length);
   coworkers.innerHTML = coworkerRows.length
-    ? coworkerRows.map((row) => `
+    ? coworkerGroups.map((group) => `
+      <section class="coworker-site-group" data-coworker-site="${group.id}">
+        <h3>${group.label} <small>${group.rows.length}명</small></h3>
+        <div class="coworker-site-cards">${group.rows.map((row) => `
       <article class="coworker-worklog-item ${row.tasks.length ? "has-worklog" : "is-empty-worklog"}">
         <header>
           <div>
@@ -18188,7 +18201,7 @@ function renderSharedWorklogPanels(log = getSelectedLog()) {
         </header>
         ${renderSharedTaskList(row.tasks.map((task) => ({ text: task.text || task.status || "업무" })), "공유된 업무가 없습니다.")}
       </article>
-    `).join("")
+    `).join("")}</div></section>`).join("")
     : `<p class="shared-empty">같은 사업장 동료 업무일지가 아직 없습니다.</p>`;
   coworkers.querySelectorAll("[data-coworker-worklog-open]").forEach((button) => {
     button.addEventListener("click", async () => {

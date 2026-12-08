@@ -32132,6 +32132,13 @@ body .worklog-task-row.status-complete .task-text-cell::after {
 .revenue-recovery-panel button { margin-top:10px; min-height:44px; max-width:100%; white-space:normal; padding:8px 14px; border:1px solid #315f46; border-radius:8px; background:#24543d; color:white; cursor:pointer; }
 .revenue-recovery-panel button:disabled { opacity:.65; cursor:default; }
 
+/* Workplace groups retain the existing scoped coworker visibility. */
+.coworker-site-group { grid-column: 1 / -1; min-width: 0; }
+.coworker-site-group h3 { margin: 12px 0; color: #174e3d; font-size: 16px; }
+.coworker-site-group h3 small { margin-left: 8px; font-size: 12px; font-weight: 400; }
+.coworker-site-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 900px) { .coworker-site-cards { grid-template-columns: minmax(0, 1fr); } }
+
 .worklog-shell > .worklog-view:not(.is-active) {
   display: none !important;
 }
