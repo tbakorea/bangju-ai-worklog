@@ -5355,11 +5355,9 @@ function getWorklogSiteGroups() {
 }
 
 function canViewBeyondCompanyFitnessWorklogs(profile = state.profile || {}) {
-  if (isExplicitlySignedOut() || !hasProfilePermission("fitnessStaffRead", profile)) return false;
-  const employeeId = getProfileMappedEmployeeId(profile);
-  const source = `${profile.org || ""} ${profile.workplace || ""} ${profile.role || ""} ${profile.primaryWork || ""}`.toLowerCase();
-  return employeeId === "beyond-company-leader"
-    || (/비욘드\s*컴퍼니|beyond\s*company/.test(source) && !/피트니스|fitness/.test(source));
+  if (isExplicitlySignedOut() || !authState.user || profile.approvalStatus !== "approved") return false;
+  const source = `${profile.org || ""} ${profile.workplace || ""}`;
+  return /방주|bangju|비욘드|beyond/i.test(source);
 }
 
 function getAccessibleWorklogSiteGroupIds(profile = state.profile || {}) {
@@ -5368,7 +5366,6 @@ function getAccessibleWorklogSiteGroupIds(profile = state.profile || {}) {
   const ownGroupId = getStaffSiteGroupForEmployee(getProfileEmployee())?.id || "bangju";
   const accessible = new Set([ownGroupId]);
   if (canViewBeyondCompanyFitnessWorklogs(profile)) {
-    accessible.add("beyond");
     accessible.add("fitness");
   }
   return allIds.filter((groupId) => accessible.has(groupId));
@@ -10164,7 +10161,13 @@ function getWorklogEmployeeIdsForView(view) {
     ];
     return withOwnProfile([...new Set(ids)]);
   }
-  if (view === "bangju-log" || view === "today") return withOwnProfile(getAssignedWorklogEmployeeIds(bangjuWorklogEmployeeIds));
+  if (view === "bangju-log" || view === "today") {
+    const ids = [
+      ...getAssignedWorklogEmployeeIds(bangjuWorklogEmployeeIds),
+      ...(canViewBeyondCompanyFitnessWorklogs() ? getAssignedWorklogEmployeeIds(fitnessEmployeeIds) : []),
+    ];
+    return withOwnProfile([...new Set(ids)]);
+  }
   return [];
 }
 
@@ -10176,7 +10179,10 @@ function getWorklogGroupIdForView(view = activeView, employee = getSelectedEmplo
 }
 
 function getWorklogGroupIdsForView(view = activeView, employee = getSelectedEmployee()) {
-  if (view === "beyond-log" && canViewBeyondCompanyFitnessWorklogs()) return ["beyond", "fitness"];
+  if (canViewBeyondCompanyFitnessWorklogs()) {
+    if (view === "beyond-log") return ["beyond", "fitness"];
+    if (["bangju-log", "today"].includes(view)) return ["bangju", "fitness"];
+  }
   const groupId = getWorklogGroupIdForView(view, employee);
   return groupId ? [groupId] : [];
 }
