@@ -1,3 +1,4 @@
+const care = require("../lib/fitness-customer-care.js");
 const crypto = require("crypto");
 
 const SUPABASE_URL = process.env.SUPABASE_URL || "https://zllpfaijahyfppivkxzu.supabase.co";
@@ -82,10 +83,9 @@ function hashMember(centerKey, externalMemberId) {
 
 function candidateLabel(expiry = "") {
   if (!expiry) return { priority: "normal", label: "만료일 확인 필요", days: null };
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const target = new Date(`${expiry}T00:00:00`);
-  const days = Math.round((target - today) / 86400000);
+  const target = care.day(expiry);
+  if (target === null) return { priority: "normal", label: "만료일 확인 필요", days: null };
+  const days = (target - care.day(care.koreaToday())) / 86400000;
   if (days < 0) return { priority: "urgent", label: `만료 ${Math.abs(days)}일 경과`, days };
   if (days <= 7) return { priority: "urgent", label: `만료 D-${days}`, days };
   if (days <= 30) return { priority: "attention", label: `만료 D-${days}`, days };
@@ -99,26 +99,43 @@ async function rest(path, options = {}) {
   return text ? JSON.parse(text) : null;
 }
 
+// Read every page before deriving contract totals or suppressing duplicate work.
+async function restAll(path) {
+  const rows = [];
+  for (let offset = 0; ; offset += 1000) {
+    const page = await rest(`${path}&limit=1000&offset=${offset}`);
+    rows.push(...page);
+    if (page.length < 1000) return rows;
+  }
+}
+
 async function audit(userId, memberId, action, purpose, metadata = {}) {
   await rest("member_contact_audit_logs", { method: "POST", body: JSON.stringify({ actor_id: userId, member_id: memberId || null, action, purpose, metadata }) });
 }
 
 function isAssignedTo(access, assignedEmployeeId = "") {
   const assignee = String(assignedEmployeeId || "").trim().toLowerCase();
-  return Boolean(assignee && access.identity.some((value) => assignee === value || assignee.includes(value) || value.includes(assignee)));
+  return Boolean(assignee && access.identity.some((value) => assignee === value));
 }
 
 async function listMembers(user, access) {
   const [members, consents, contracts, sessions, followups] = await Promise.all([
     rest("fitness_members?select=id,center_key,name_ciphertext,phone_ciphertext,assigned_employee_id,status,updated_at&order=updated_at.desc&limit=500"),
-    rest("member_consents?select=member_id,required_use_consent,marketing_consent,sms_consent,kakao_consent,app_push_consent,consent_source,consent_version,evidence_reference,consented_at,withdrawn_at"),
-    rest("member_contracts?select=member_id,contract_type,expires_on,pt_remaining_count,status,updated_at&order=expires_on.desc.nullslast&limit=1500"),
+    restAll("member_consents?select=member_id,required_use_consent,marketing_consent,sms_consent,kakao_consent,app_push_consent,consent_source,consent_version,evidence_reference,consented_at,withdrawn_at&order=member_id"),
+    restAll("member_contracts?select=member_id,contract_type,expires_on,pt_remaining_count,status,updated_at&order=expires_on.desc.nullslast,id.asc"),
     rest(`member_pt_sessions?scheduled_at=gte.${new Date(Date.now() - 86400000).toISOString()}&select=member_id,trainer_employee_id,scheduled_at,status,remaining_after&order=scheduled_at.asc&limit=500`),
-    rest("member_followups?select=id,member_id,action_type,priority,contact_due_on,contact_due_at,assigned_employee_id,status,reason,consultation_result,next_contact_at,updated_at&order=contact_due_at.desc&limit=1500"),
+    restAll("member_followups?select=id,member_id,action_type,priority,contact_due_on,contact_due_at,assigned_employee_id,status,reason,consultation_result,next_contact_at,updated_at&order=contact_due_at.desc,id.asc"),
   ]);
   const consentByMember = new Map(consents.map((row) => [row.member_id, row]));
   const contractByMember = new Map();
-  contracts.forEach((row) => { if (!contractByMember.has(row.member_id)) contractByMember.set(row.member_id, row); });
+  const ptByMember = new Map();
+  contracts.filter(row => row.status === "active").forEach(row => {
+    if (row.contract_type === "membership" && !contractByMember.has(row.member_id)) contractByMember.set(row.member_id, row);
+    if (row.contract_type === "pt" && (!row.expires_on || row.expires_on >= care.koreaToday())) {
+      const previous = ptByMember.get(row.member_id);
+      ptByMember.set(row.member_id, { remaining: (previous?.remaining || 0) + row.pt_remaining_count });
+    }
+  });
   const sessionsByMember = new Map();
   sessions.forEach((row) => {
     if (!sessionsByMember.has(row.member_id)) sessionsByMember.set(row.member_id, []);
@@ -141,7 +158,9 @@ async function listMembers(user, access) {
       name: decrypt(row.name_ciphertext),
       maskedPhone: maskPhone(phone),
       membershipExpiresOn: contract.expires_on || null,
-      ptRemainingCount: contract.pt_remaining_count ?? null,
+      ptRemainingCount: ptByMember.get(row.id)?.remaining ?? null,
+      contractUpdatedAt: contract.updated_at || null,
+      consentVerified: Boolean(consent.consent_version && consent.evidence_reference && consent.consented_at && !consent.withdrawn_at),
       assignedEmployeeId: row.assigned_employee_id,
       requiredUseConsent: Boolean(consent.required_use_consent),
       marketingConsent: Boolean(consent.marketing_consent && !consent.withdrawn_at),
@@ -268,7 +287,7 @@ async function queueFollowup(user, access, body) {
   const [members, consents, contracts] = await Promise.all([
     rest(`fitness_members?id=eq.${encodeURIComponent(memberId)}&select=id,status,assigned_employee_id&limit=1`),
     rest(`member_consents?member_id=eq.${encodeURIComponent(memberId)}&select=required_use_consent,marketing_consent,withdrawn_at&limit=1`),
-    rest(`member_contracts?member_id=eq.${encodeURIComponent(memberId)}&status=eq.active&select=expires_on&order=expires_on.desc.nullslast&limit=1`),
+    rest(`member_contracts?member_id=eq.${encodeURIComponent(memberId)}&status=eq.active&contract_type=eq.membership&select=expires_on&order=expires_on.desc.nullslast&limit=1`),
   ]);
   const member = members[0];
   const consent = consents[0];
@@ -277,8 +296,8 @@ async function queueFollowup(user, access, body) {
   if (!consent.required_use_consent || !consent.marketing_consent || consent.withdrawn_at || member.status !== "active") throw new Error("재가입 연락 동의가 유효하지 않습니다.");
   const candidate = candidateLabel(contracts[0]?.expires_on);
   const actionType = ["renewal", "consultation", "recontact", "retention", "pt-followup"].includes(String(body.actionType || "")) ? body.actionType : "renewal";
-  if (actionType === "renewal" && (candidate.days === null || candidate.days > 30)) throw new Error("재가입 후속업무는 만료 30일 전부터 생성할 수 있습니다.");
-  const dateKey = /^\d{4}-\d{2}-\d{2}$/.test(String(body.dueDate || "")) ? body.dueDate : new Date().toISOString().slice(0, 10);
+  if (actionType === "renewal" && (candidate.days === null || candidate.days < 0 || candidate.days > 30)) throw new Error("재가입 후속업무는 만료 30일 전부터 생성할 수 있습니다.");
+  const dateKey = /^\d{4}-\d{2}-\d{2}$/.test(String(body.dueDate || "")) ? body.dueDate : care.koreaToday();
   const contactDueAt = `${dateKey}T09:00:00+09:00`;
   const existing = await rest(`member_followups?member_id=eq.${encodeURIComponent(member.id)}&action_type=eq.${encodeURIComponent(actionType)}&contact_due_at=gte.${encodeURIComponent(`${dateKey}T00:00:00+09:00`)}&contact_due_at=lt.${encodeURIComponent(`${dateKey}T23:59:59+09:00`)}&status=not.in.(cancelled,failed)&select=id,status,contact_due_at&limit=1`);
   if (existing[0]) return existing[0];

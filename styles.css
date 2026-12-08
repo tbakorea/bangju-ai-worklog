@@ -1,3 +1,12 @@
+/* Customer care drafts stay readable on staff phones and tablets. */
+.customer-care-plan { grid-column: 1 / -1; min-width: 0; padding: 14px; border: 1px solid #b7cbbb; border-radius: 12px; background: #f3f7f3; color: #123b2d; }
+.customer-care-plan p { font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.customer-care-plan details { margin: 10px 0; padding: 10px; border: 1px solid #cbd8cf; border-radius: 8px; }
+.customer-care-plan summary { cursor: pointer; overflow-wrap: anywhere; }
+.customer-care-draft { display: block; margin: 10px 0; font-size: 13px; }
+.customer-care-draft textarea { display: block; width: 100%; box-sizing: border-box; min-height: 130px; margin-top: 6px; padding: 10px; font: inherit; line-height: 1.6; resize: vertical; }
+.customer-care-plan button { max-width: 100%; white-space: normal; }
+
 :root {
   --paper: #f7f5ef;
   --ink: #17382f;

@@ -16203,7 +16203,7 @@ function renderDagymOpsFields() {
   }
 }
 
-const memberOutreachState = { loading: false, loaded: false, canManage: false, members: [] };
+const memberOutreachState = { loading: false, loaded: false, canManage: false, members: [], error: "" };
 const MEMBER_FOLLOWUP_OPEN_STATUSES = new Set(["pending", "assigned", "scheduled", "contacted"]);
 const MEMBER_FOLLOWUP_STATUS_LABELS = {
   pending: "실행 대기",
@@ -16290,12 +16290,17 @@ function renderMemberOutreachList() {
     list.innerHTML = "<p>동의 회원과 재가입 후보를 확인하고 있습니다.</p>";
     return;
   }
-  const members = memberOutreachState.members.filter((member) => member.status === "active" && member.marketingConsent);
-  if (!members.length) {
-    list.innerHTML = "<p>재가입 안내에 동의한 회원이 아직 없습니다.</p>";
+  if (memberOutreachState.error) {
+    list.innerHTML = `<p>${escapeHtml(memberOutreachState.error)} · 최신 회원 상태 확인 후 다시 시도해주세요.</p>`;
     return;
   }
-  list.innerHTML = members.map((member) => {
+  const members = memberOutreachState.members.filter((member) => member.status === "active" && member.marketingConsent);
+  const carePlan = window.FitnessCustomerCare?.render(members, window.FitnessCustomerCare.koreaToday(), memberOutreachState.canManage) || "";
+  if (!members.length) {
+    list.innerHTML = carePlan + "<p>재가입 안내에 동의한 회원이 아직 없습니다.</p>";
+    return;
+  }
+  list.innerHTML = carePlan + members.map((member) => {
     const openFollowups = (Array.isArray(member.followups) ? member.followups : [])
       .filter(isMemberFollowupOpen)
       .sort((left, right) => getMemberFollowupDateKey(left).localeCompare(getMemberFollowupDateKey(right)) || String(left.updatedAt || "").localeCompare(String(right.updatedAt || "")));
@@ -16326,6 +16331,7 @@ function renderMemberOutreachList() {
 async function loadMemberOutreachCandidates({ force = false } = {}) {
   if (!canViewFitnessMemberCare() || !authState.session?.access_token || memberOutreachState.loading || (memberOutreachState.loaded && !force)) return;
   memberOutreachState.loading = true;
+  memberOutreachState.error = "";
   renderMemberOutreachList();
   try {
     const response = await fetch("/api/member-outreach", { headers: memberOutreachHeaders() });
@@ -16335,8 +16341,9 @@ async function loadMemberOutreachCandidates({ force = false } = {}) {
     memberOutreachState.canManage = Boolean(result.access?.canManage);
     memberOutreachState.loaded = true;
   } catch (error) {
-    const list = document.getElementById("memberOutreachList");
-    if (list) list.innerHTML = `<p>${escapeHtml(error.message || "동의 회원을 불러오지 못했습니다.")}</p>`;
+    memberOutreachState.error = error.message || "동의 회원을 불러오지 못했습니다.";
+    memberOutreachState.members = [];
+    memberOutreachState.loaded = false;
   } finally {
     memberOutreachState.loading = false;
     renderMemberOutreachList();
@@ -16411,12 +16418,12 @@ async function handleMemberOutreachAction(event) {
   const memberId = revealButton?.dataset.memberContactReveal || queueButton?.dataset.memberFollowup || withdrawButton?.dataset.memberConsentWithdraw;
   const action = revealButton ? "reveal" : queueButton ? "queue" : completeButton ? "complete" : "withdraw";
   const resultNote = completeButton
-    ? window.prompt(`${completeButton.dataset.memberName || "회원"} 후속 결과를 남겨주세요.`, "후속 확인 완료")
+    ? window.prompt(`${completeButton.dataset.memberName || "회원"} 응답·상담·방문·재등록 결과와 필요한 지원을 남겨주세요. 발송만 했다면 결과 확인으로 완료하지 마세요.`, "응답: / 상담 약속: / 방문·재등록 확인: / 보류 이유: / 지원 담당·확인일:")
     : null;
   if (completeButton && resultNote === null) return;
   button.disabled = true;
   try {
-    const response = await fetch("/api/member-outreach", { method: "POST", headers: memberOutreachHeaders(), body: JSON.stringify({ action, memberId, followupId: completeButton?.dataset.memberFollowupComplete, result: resultNote || "후속 확인 완료", actionType: queueButton?.dataset.followupType || "renewal", dueDate: getActiveDateKey() }) });
+    const response = await fetch("/api/member-outreach", { method: "POST", headers: memberOutreachHeaders(), body: JSON.stringify({ action, memberId, followupId: completeButton?.dataset.memberFollowupComplete, result: resultNote || "후속 확인 완료", actionType: queueButton?.dataset.followupType || "renewal", reason: queueButton?.dataset.followupReason, dueDate: window.FitnessCustomerCare?.koreaToday() || getActiveDateKey() }) });
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result.ok) throw new Error(result.error || "후속 처리를 완료하지 못했습니다.");
     if (action === "reveal") showAppToast(`${result.contact.name} · ${result.contact.phone}`, 8000);
