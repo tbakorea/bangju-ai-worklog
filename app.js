@@ -518,7 +518,7 @@ function applyProfilePlacementOverride(profile = {}) {
   };
 }
 
-function normalizeProfilePlacementForAuth() {
+function normalizeProfilePlacementForAuth({ resetSelection = true } = {}) {
   if (!state?.profile) return;
   const email = String(authState.user?.email || state.profile.email || "").trim().toLowerCase();
   const override = getProfilePlacementOverride(email);
@@ -531,7 +531,7 @@ function normalizeProfilePlacementForAuth() {
   const mappedId = getProfileMappedEmployeeId(state.profile);
   if (mappedId) {
     if (fitnessEmployeeIds.includes(mappedId)) state.fitnessWritableEmployeeId = mappedId;
-    if (!isRepresentativeProfile()) state.selectedEmployeeId = mappedId;
+    if (resetSelection && !isRepresentativeProfile()) state.selectedEmployeeId = mappedId;
   }
 }
 
@@ -2268,7 +2268,8 @@ function removeRemoteSnapshotFromOutbox(dateKey = getActiveDateKey(), organizati
 
 function writeStateToLocalStorage() {
   recordActiveCorrectionAudits();
-  normalizeProfilePlacementForAuth();
+  // Saving a read-only coworker selection must not jump back to the signed-in employee.
+  normalizeProfilePlacementForAuth({ resetSelection: false });
   localStorage.setItem(storageKey, JSON.stringify(state));
   setWorklogSaveStatus("local");
 }

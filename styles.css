@@ -30994,12 +30994,12 @@ body.is-command-open {
   }
 
   body[data-responsive-flow="portrait"][data-layout-mode="phone"] #view-today .worklog-main[data-today-page="daily"],
-  body[data-responsive-flow="portrait"][data-layout-mode="phone"] #view-today .worklog-daily-page,
+  body[data-responsive-flow="portrait"][data-layout-mode="phone"] #view-today .worklog-main[data-today-page="daily"] .worklog-daily-page,
   body[data-responsive-flow="portrait"][data-layout-mode="phone"] #view-fitness-log .fitness-desktop-worklog-grid {
     display: block !important;
   }
 
-  body[data-responsive-flow="portrait"][data-layout-mode="phone"] #view-today .worklog-coworker-page,
+  body[data-responsive-flow="portrait"][data-layout-mode="phone"] #view-today .worklog-main[data-today-page="daily"] .worklog-coworker-page,
   body[data-responsive-flow="portrait"][data-layout-mode="phone"] #view-fitness-log .fitness-desktop-coworker-board {
     display: none !important;
   }
