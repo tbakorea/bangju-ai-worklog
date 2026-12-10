@@ -5372,6 +5372,15 @@ function getAccessibleWorklogSiteGroupIds(profile = state.profile || {}) {
   return allIds.filter((groupId) => accessible.has(groupId));
 }
 
+// Peer reading follows the approved site scope, independently of overview/admin access.
+function canReadEmployeeWorklog(employeeId = "") {
+  if (!employeeId || isExplicitlySignedOut() || !authState.user || !isProfileApproved()) return false;
+  if (employeeId === (getProfileMappedEmployeeId() || "profile-user")) return true;
+  if (canAccessAllWorklogs()) return true;
+  const groupId = getWorklogSiteGroupIdForEmployee(employeeId);
+  return Boolean(groupId && getAccessibleWorklogSiteGroupIds().includes(groupId));
+}
+
 function getWorklogSiteGroupIdForEmployee(employeeId = "") {
   const employee = findEmployeeRecordById(employeeId) || { id: employeeId };
   const canonicalId = getEmployeeWorklogId(employee) || String(employeeId || "").trim();
@@ -10217,7 +10226,7 @@ function ensureSelectedEmployeeForWorklogView(view) {
   const ids = getWorklogEmployeeIdsForView(view);
   const ownEmployeeId = getOwnEditableEmployeeIdForView(view);
   if (!ids.length) return;
-  if (!isRepresentativeProfile() && !canAccessWorklogOverview()) {
+  if (!canReadEmployeeWorklog(state.selectedEmployeeId)) {
     const fallbackOwnEmployeeId = ids.includes(ownEmployeeId) ? ownEmployeeId : ids.includes("profile-user") ? "profile-user" : ids[0];
     state.selectedEmployeeId = fallbackOwnEmployeeId;
     return;
@@ -14080,7 +14089,7 @@ async function hydrateReadonlyWorklogOnDemand(employeeId = "", view = activeView
     // Remote normalization must not navigate away from the authorized reader selection.
     const selectedId = state.selectedEmployeeId;
     const canKeepSelection = getWorklogEmployeeIdsForView(activeView).includes(selectedId)
-      && (canAccessWorklogOverview() || selectedId === getMappedProfileEmployeeId());
+      && canReadEmployeeWorklog(selectedId);
     normalizeState();
     if (canKeepSelection) state.selectedEmployeeId = selectedId;
     if (view === activeView) renderEntries();
