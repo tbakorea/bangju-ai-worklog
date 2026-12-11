@@ -15101,8 +15101,39 @@ function getRevenueReportLines(model) {
   return [...revenueFeedbackLines(getRevenueFeedback(model.dateKey)), `오늘 실행 · ${brief.how}`, `기록 · ${brief.result}`];
 }
 function revenueReportHtml(model) {
-  const lines = getRevenueReportLines(model);
-  return lines.length ? `<div style="grid-column:1/-1;overflow-wrap:anywhere;font-size:11px;line-height:1.45"><h3>비욘드 피트니스 · 매출 흐름과 실행</h3>${lines.map(line => `<p style="margin:3px 0">${escapeHtml(line)}</p>`).join("")}</div>` : "";
+  const brief = getRevenueRecovery(model.employee, model.dateKey, Boolean(model.isCenter));
+  if (!brief) return "";
+  const data = getRevenueFeedback(model.dateKey);
+  const won = value => Number.isFinite(value) ? `${value.toLocaleString("ko-KR")}원` : "미확인";
+  const rows = [];
+  if (data?.current) {
+    rows.push(["당월 누계", won(data.current.total), `${data.current.startDate} ~ ${data.sourceDate}`]);
+    if (data.composition) {
+      rows.push(["일반·부대", won(data.composition.public), "당월 구성"], ["PT", won(data.composition.pt), "당월 구성"], ["환불", won(data.composition.refund), "누계에 차감 반영"]);
+    }
+    if (data.previous) rows.push(["전월 전체", won(data.previous.total), `${data.previous.month} · 참고용 (기간 다름)`]);
+    if (data.comparison) {
+      rows.push(["전월 동기간", won(data.comparison.total), `${data.comparison.startDate} ~ ${data.comparison.endDate}`],
+        ["동기간 증감", won(data.comparison.change), Number.isFinite(data.comparison.changePct) ? `${data.comparison.changePct.toFixed(1)}%` : "증감률 미확인"]);
+    }
+  }
+  if (data?.composition?.changes) {
+    rows.push(["일반·부대 증감", won(data.composition.changes.public), "전월 동기간 대비"], ["PT 증감", won(data.composition.changes.pt), "전월 동기간 대비"]);
+  }
+  const notes = data?.current ? [
+    ...(data.status === "stale" ? ["수집 지연 · 최신 자료 확인 필요"] : []),
+    ...(!data.comparison ? ["전월 동기간 미확인 · 증감 비교 보류"] : []),
+    ...(data.signals || []).map(item => `${item.title} · ${item.detail}`),
+    ...(data.limits || []).filter(line => !line.startsWith("전월 같은 날짜까지의 매출 미확인")),
+  ] : revenueFeedbackLines(data);
+  const cell = "padding:5px 8px;border-bottom:1px solid #d9e2d9;vertical-align:top;white-space:normal;overflow-wrap:anywhere;font-size:11px;line-height:1.4;";
+  const detail = (label, text) => `<div style="display:grid;grid-template-columns:58px minmax(0,1fr);gap:6px;margin-top:5px;font-size:10px;line-height:1.45;font-weight:400"><b>${label}</b><span>${escapeHtml(text)}</span></div>`;
+  return `<section class="revenue-report-summary" style="grid-column:1/-1;min-width:0;overflow-wrap:anywhere;color:#183d30;font-weight:400">
+    <h3 style="margin:0 0 6px;font-size:13px">다짐 현황 요약</h3>
+    ${rows.length ? `<table style="width:100%;table-layout:fixed;border-collapse:collapse;border:1px solid #d9e2d9;font-size:11px"><colgroup><col style="width:24%"><col style="width:30%"><col style="width:46%"></colgroup><thead><tr>${["항목", "금액", "기준 / 참고"].map((label, i) => `<th scope="col" style="${cell}background:#edf3e8;text-align:${i === 1 ? "right" : "left"}">${label}</th>`).join("")}</tr></thead><tbody>${rows.map((row, i) => `<tr style="background:${i === 0 ? "#f3f7ef" : "transparent"}"><th scope="row" style="${cell}text-align:left;font-weight:600">${escapeHtml(row[0])}</th><td style="${cell}text-align:right;font-variant-numeric:tabular-nums;font-weight:700">${escapeHtml(row[1])}</td><td style="${cell}text-align:left;font-weight:400;color:#526057">${escapeHtml(row[2])}</td></tr>`).join("")}</tbody></table><div style="margin-top:4px;font-size:10px;color:#526057">단위: 원 · 누계는 환불 차감 후 결제액</div>` : ""}
+    ${notes.length ? detail("확인사항", notes.join(" / ")) : ""}
+    ${detail("오늘 실행", brief.how)}${detail("기록", brief.result)}
+  </section>`;
 }
 
 function getRevenueRecovery(employee = {}, dateKey = getActiveDateKey(), isCenter = false) {
