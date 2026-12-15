@@ -28015,29 +28015,10 @@ function getWorklogReportExportCss(height = 1754) {
 }
 
 async function renderWorklogReportCanvas() {
-  await loadRevenueFeedback();
-  await loadFitnessReportIssues(buildWorklogDailyReportModel());
-  const width = 1240;
+  // Export the current report without waiting for optional AI/network requests.
   const model = buildWorklogDailyReportModel();
   const height = await measureWorklogReportExportHeight(model);
-  const html = `<div xmlns="http://www.w3.org/1999/xhtml"><style>${getWorklogReportExportCss(height)}</style>${renderWorklogDailyReportTemplate(model)}</div>`;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><foreignObject width="${width}" height="${height}">${html}</foreignObject></svg>`;
-  if (document.fonts?.ready) await document.fonts.ready;
-  const image = new Image();
-  image.decoding = "async";
-  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-  await new Promise((resolve, reject) => {
-    image.onload = resolve;
-    image.onerror = reject;
-  });
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext("2d");
-  context.fillStyle = "#fffefa";
-  context.fillRect(0, 0, width, height);
-  context.drawImage(image, 0, 0);
-  return canvas;
+  return renderReportMarkupCanvas(renderWorklogDailyReportTemplate(model), getWorklogReportExportCss(height), 1240, height);
 }
 
 async function saveWorklogReportImage() {
@@ -28053,12 +28034,10 @@ async function saveWorklogReportPng() {
 async function saveWorklogReportPdf() {
   const model = buildWorklogDailyReportModel();
   const pdf = createPdfBlobFromCanvas(await renderWorklogReportCanvas());
-  downloadBlob(pdf, `${getWorklogReportFileBase(model)}.pdf`);
-  showAppToast("A4 PDF 보고서를 저장했습니다");
+  deliverReportFile(pdf, `${getWorklogReportFileBase(model)}.pdf`);
 }
 
 async function shareWorklogDailyReport() {
-  await loadFitnessReportIssues(buildWorklogDailyReportModel());
   const model = buildWorklogDailyReportModel();
   const canvas = await renderWorklogReportCanvas();
   const base = getWorklogReportFileBase(model);
@@ -29984,48 +29963,39 @@ function getFitnessReportExportCss(reportHeight = 1754) {
 }
 
 async function renderFitnessReportCanvas() {
-  const width = 1240;
-  const selection = buildFitnessReportModel();
-  await Promise.all([loadFitnessReportDagymSources(selection.dateKey), loadFitnessOperatingBrief(selection), loadRevenueFeedback(selection.dateKey)]);
-  await loadPtScheduleReminder(selection);
-  await loadPtComparison(selection);
-  await loadFitnessFeedbackHistory(selection);
-  await loadCoachingFollowup("fitness", buildFitnessReportModel({ dateKey: selection.dateKey, employee: selection.employee, isCenter: selection.isCenter })).catch(() => null);
-  const model = buildFitnessReportModel({ dateKey: selection.dateKey, employee: selection.employee, isCenter: selection.isCenter });
+  const model = buildFitnessReportModel();
   const height = getFitnessReportExportHeight(model);
-  const html = `
-    <div xmlns="http://www.w3.org/1999/xhtml">
-      <style>${getFitnessReportExportCss(height)}</style>
-      ${renderFitnessReportTemplate(model)}
-    </div>
-  `;
-  const svg = `
-    <svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
-      <foreignObject width="${width}" height="${height}">${html}</foreignObject>
-    </svg>
-  `;
+  return renderReportMarkupCanvas(renderFitnessReportTemplate(model), getFitnessReportExportCss(height), 1240, height);
+}
+
+async function renderReportMarkupCanvas(markup, css, width, height) {
+  const root = document.createElement("div");
+  root.style.fontFamily = '-apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif';
+  const style = document.createElement("style");
+  style.textContent = css;
+  root.append(style);
+  root.insertAdjacentHTML("beforeend", markup);
+  // HTML void tags/entities/boolean attributes must be serialized as valid XHTML.
+  const html = new XMLSerializer().serializeToString(root);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><foreignObject width="100%" height="100%">${html}</foreignObject></svg>`;
   if (document.fonts?.ready) await document.fonts.ready;
-  const svgBlob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
-  const url = URL.createObjectURL(svgBlob);
-  try {
-    const image = new Image();
-    image.decoding = "async";
-    image.src = url;
-    await new Promise((resolve, reject) => {
-      image.onload = resolve;
-      image.onerror = reject;
-    });
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext("2d");
-    ctx.fillStyle = "#fffefa";
-    ctx.fillRect(0, 0, width, height);
-    ctx.drawImage(image, 0, 0);
-    return canvas;
-  } finally {
-    URL.revokeObjectURL(url);
-  }
+  const image = new Image();
+  await new Promise((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error("보고서 이미지 준비 시간이 초과되었습니다. 다시 시도해주세요.")), 15000);
+    image.onload = () => { clearTimeout(timer); resolve(); };
+    image.onerror = () => { clearTimeout(timer); reject(new Error("보고서 이미지를 생성하지 못했습니다.")); };
+    // Data URLs keep foreignObject canvases origin-clean across browsers.
+    image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  });
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("보고서를 그릴 메모리가 부족합니다. 다시 시도해주세요.");
+  context.fillStyle = "#fffefa";
+  context.fillRect(0, 0, width, height);
+  context.drawImage(image, 0, 0);
+  return canvas;
 }
 
 function canvasToBlob(canvas, type = "image/png", quality) {
@@ -30062,16 +30032,104 @@ function createShareFile(blob, filename) {
 
 async function saveReportImageFile(canvas, filename, type = "image/jpeg") {
   const blob = await canvasToBlob(canvas, type, type === "image/jpeg" ? 0.94 : undefined);
-  const file = createShareFile(blob, filename);
-  // iOS does not consistently place a downloaded JPEG in Photos. Opening the
-  // native share sheet lets the employee choose "Save Image" reliably.
-  if (isIOSLikeDevice() && file && navigator.share && navigator.canShare?.({ files: [file] })) {
-    await navigator.share({ title: filename.replace(/\.(jpe?g|png)$/i, ""), files: [file] });
-    showAppToast("공유창에서 ‘이미지 저장’을 선택하세요");
+  deliverReportFile(blob, filename);
+}
+
+function deliverReportFile(blob, filename) {
+  if (isIOSLikeDevice()) {
+    openReportFileDelivery([{ blob, filename }]);
     return;
   }
   downloadBlob(blob, filename);
-  showAppToast(type === "image/png" ? "보고서 PNG를 저장했습니다" : "보고서 사진을 저장했습니다");
+  showAppToast("보고서 다운로드를 시작했습니다. 다운로드 목록을 확인하세요");
+}
+
+function openReportFileDelivery(artifacts, title = "보고서 저장·공유") {
+  document.getElementById("reportFileDelivery")?.close();
+  const dialog = document.createElement("dialog");
+  dialog.id = "reportFileDelivery";
+  dialog.setAttribute("aria-label", title);
+  dialog.style.cssText = "width:min(440px,calc(100vw - 32px));max-height:85dvh;overflow:auto;padding:22px;border:2px solid #174c3a;background:#fffefa;color:#17211d;box-sizing:border-box";
+  const heading = document.createElement("h2");
+  heading.textContent = title;
+  heading.style.cssText = "font-size:20px;margin:0 0 12px";
+  const status = document.createElement("p");
+  status.setAttribute("role", "status");
+  status.textContent = "파일 준비가 끝났습니다. 저장·공유를 눌러 ‘이미지 저장’ 또는 ‘파일에 저장’을 선택하세요.";
+  status.style.cssText = "font-size:14px;line-height:1.5";
+  dialog.append(heading, status);
+  const urls = [];
+  for (const { blob, filename } of artifacts) {
+    const url = URL.createObjectURL(blob);
+    urls.push(url);
+    const file = createShareFile(blob, filename);
+    const row = document.createElement("div");
+    row.style.cssText = "display:grid;gap:8px;margin:16px 0";
+    const label = document.createElement("span");
+    label.textContent = filename;
+    label.style.cssText = "overflow-wrap:anywhere;font-size:13px";
+    row.append(label);
+    if (file && navigator.share && navigator.canShare?.({ files: [file] })) {
+      const share = document.createElement("button");
+      share.type = "button";
+      share.textContent = `${filename.split(".").pop().toUpperCase()} 저장·공유`;
+      share.style.cssText = "min-height:48px;background:#174c3a;color:white;border:0;font-weight:700";
+      share.onclick = async () => {
+        share.disabled = true;
+        try {
+          // No asynchronous preparation before this call: preserve the new tap.
+          await navigator.share({ title, files: [file] });
+          status.textContent = "공유창 처리가 끝났습니다. 선택한 앱에서 저장·전송 결과를 확인하세요.";
+        } catch (error) {
+          status.textContent = error?.name === "AbortError"
+            ? "공유가 취소되었습니다. 다시 선택할 수 있습니다."
+            : "공유창을 열지 못했습니다. 아래 파일 열기 또는 다운로드를 이용해주세요.";
+        } finally { share.disabled = false; }
+      };
+      row.append(share);
+    }
+    for (const [text, download] of [["파일 열기", false], ["다운로드", true]]) {
+      const link = document.createElement("a");
+      link.href = url;
+      link.textContent = text;
+      link.style.cssText = "display:block;padding:12px;border:1px solid #174c3a;color:#174c3a;text-align:center";
+      if (download) link.download = filename;
+      else { link.target = "_blank"; link.rel = "noopener"; }
+      row.append(link);
+    }
+    dialog.append(row);
+  }
+  const close = document.createElement("button");
+  close.type = "button";
+  close.textContent = "닫기";
+  close.style.cssText = "width:100%;min-height:44px";
+  close.onclick = () => dialog.close();
+  dialog.append(close);
+  dialog.addEventListener("close", () => {
+    dialog.remove();
+    window.setTimeout(() => urls.forEach(url => URL.revokeObjectURL(url)), 60000);
+  }, { once: true });
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+let reportExportBusy = false;
+async function runReportExportAction(button, action) {
+  if (reportExportBusy) return;
+  reportExportBusy = true;
+  const label = button.textContent;
+  button.disabled = true;
+  button.setAttribute("aria-busy", "true");
+  button.textContent = "파일 준비 중…";
+  try { await action(); }
+  catch (error) {
+    if (error?.name !== "AbortError") alert("보고서 파일을 준비하지 못했습니다. 다시 시도해주세요. " + (error?.message || ""));
+  } finally {
+    reportExportBusy = false;
+    button.disabled = false;
+    button.removeAttribute("aria-busy");
+    button.textContent = label;
+  }
 }
 
 async function saveReportPhoto(canvas, filename) {
@@ -30085,23 +30143,11 @@ async function saveReportPng(canvas, filename) {
 async function shareReportArtifacts({ canvas, base, title, text }) {
   const jpegBlob = await canvasToBlob(canvas, "image/jpeg", 0.94);
   const pdfBlob = createPdfBlobFromCanvas(canvas);
-  const jpegFile = createShareFile(jpegBlob, `${base}.jpg`);
-  const pdfFile = createShareFile(pdfBlob, `${base}.pdf`);
-  const files = [jpegFile, pdfFile].filter(Boolean);
-  if (files.length && navigator.share && navigator.canShare?.({ files })) {
-    await navigator.share({ title, text, files });
-    return;
-  }
-  if (jpegFile && navigator.share && navigator.canShare?.({ files: [jpegFile] })) {
-    await navigator.share({ title, text, files: [jpegFile] });
-    return;
-  }
-  if (navigator.share) {
-    await navigator.share({ title, text });
-    return;
-  }
-  await navigator.clipboard?.writeText(text);
-  showAppToast("공유를 지원하지 않아 보고서 내용을 복사했습니다");
+  // Share each format explicitly; never silently replace the report with text.
+  openReportFileDelivery([
+    { blob: jpegBlob, filename: `${base}.jpg` },
+    { blob: pdfBlob, filename: `${base}.pdf` },
+  ], title);
 }
 
 function splitReportCanvasIntoA4Pages(canvas) {
@@ -30222,25 +30268,27 @@ function createPdfBlobFromCanvas(canvas) {
 }
 
 async function saveFitnessReportImage() {
+  const base = getFitnessReportFileBase();
   const canvas = await renderFitnessReportCanvas();
-  await saveReportPhoto(canvas, `${getFitnessReportFileBase()}.jpg`);
+  await saveReportPhoto(canvas, `${base}.jpg`);
 }
 
 async function saveFitnessReportPng() {
+  const base = getFitnessReportFileBase();
   const canvas = await renderFitnessReportCanvas();
-  await saveReportPng(canvas, `${getFitnessReportFileBase()}.png`);
+  await saveReportPng(canvas, `${base}.png`);
 }
 
 async function saveFitnessReportPdf() {
+  const base = getFitnessReportFileBase();
   const pdf = createPdfBlobFromCanvas(await renderFitnessReportCanvas());
-  downloadBlob(pdf, `${getFitnessReportFileBase()}.pdf`);
-  showAppToast("A4 PDF 보고서를 저장했습니다");
+  deliverReportFile(pdf, `${base}.pdf`);
 }
 
 async function shareFitnessReport() {
-  const canvas = await renderFitnessReportCanvas();
   const base = getFitnessReportFileBase();
   const text = buildFitnessReportLines().join("\n");
+  const canvas = await renderFitnessReportCanvas();
   await shareReportArtifacts({
     canvas,
     base,
@@ -31193,23 +31241,17 @@ document.getElementById("fitnessReportPrintButton")?.addEventListener("click", (
   printFitnessReport().catch(() => alert("인쇄용 보고서를 준비하지 못했습니다. JPEG 저장을 이용해주세요."));
 });
 document.getElementById("fitnessReportConfirmButton")?.addEventListener("click", toggleFitnessCenterReportConfirmation);
-document.getElementById("fitnessReportImageButton")?.addEventListener("click", () => {
-  saveFitnessReportImage().catch((error) => {
-    if (error?.name !== "AbortError") alert("보고서 사진을 만들지 못했습니다. 잠시 후 다시 시도해주세요.");
-  });
+document.getElementById("fitnessReportImageButton")?.addEventListener("click", (event) => {
+  void runReportExportAction(event.currentTarget, saveFitnessReportImage);
 });
-document.getElementById("fitnessReportPngButton")?.addEventListener("click", () => {
-  saveFitnessReportPng().catch((error) => {
-    if (error?.name !== "AbortError") alert("보고서 PNG를 만들지 못했습니다. 잠시 후 다시 시도해주세요.");
-  });
+document.getElementById("fitnessReportPngButton")?.addEventListener("click", (event) => {
+  void runReportExportAction(event.currentTarget, saveFitnessReportPng);
 });
-document.getElementById("fitnessReportPdfButton")?.addEventListener("click", () => {
-  saveFitnessReportPdf().catch(() => alert("PDF 파일을 만들지 못했습니다. 출력 메뉴에서 PDF 저장을 이용해주세요."));
+document.getElementById("fitnessReportPdfButton")?.addEventListener("click", (event) => {
+  void runReportExportAction(event.currentTarget, saveFitnessReportPdf);
 });
-document.getElementById("fitnessReportShareButton")?.addEventListener("click", () => {
-  shareFitnessReport().catch((error) => {
-    if (error?.name !== "AbortError") alert("공유 기능을 사용할 수 없어 보고서 미리보기를 확인해주세요.");
-  });
+document.getElementById("fitnessReportShareButton")?.addEventListener("click", (event) => {
+  void runReportExportAction(event.currentTarget, shareFitnessReport);
 });
 document.getElementById("fitnessReportPreview")?.addEventListener("click", (event) => {
   if (event.target.closest("[data-fitness-report-guidance-open]")) openFitnessReportGuidancePanel();
@@ -31229,23 +31271,17 @@ document.getElementById("fitnessReportPreview")?.addEventListener("click", (even
 document.getElementById("worklogReportMenuButton")?.addEventListener("click", openWorklogReportSheet);
 document.getElementById("worklogReportCloseButton")?.addEventListener("click", closeWorklogReportSheet);
 document.getElementById("worklogReportBackdrop")?.addEventListener("click", closeWorklogReportSheet);
-document.getElementById("worklogReportImageButton")?.addEventListener("click", () => {
-  saveWorklogReportImage().catch((error) => {
-    if (error?.name !== "AbortError") alert("보고서 사진을 만들지 못했습니다. 출력 메뉴를 이용해주세요.");
-  });
+document.getElementById("worklogReportImageButton")?.addEventListener("click", (event) => {
+  void runReportExportAction(event.currentTarget, saveWorklogReportImage);
 });
-document.getElementById("worklogReportPngButton")?.addEventListener("click", () => {
-  saveWorklogReportPng().catch((error) => {
-    if (error?.name !== "AbortError") alert("보고서 PNG를 만들지 못했습니다. 출력 메뉴를 이용해주세요.");
-  });
+document.getElementById("worklogReportPngButton")?.addEventListener("click", (event) => {
+  void runReportExportAction(event.currentTarget, saveWorklogReportPng);
 });
-document.getElementById("worklogReportPdfButton")?.addEventListener("click", () => {
-  saveWorklogReportPdf().catch(() => alert("PDF 파일을 만들지 못했습니다. 출력 메뉴에서 PDF 저장을 이용해주세요."));
+document.getElementById("worklogReportPdfButton")?.addEventListener("click", (event) => {
+  void runReportExportAction(event.currentTarget, saveWorklogReportPdf);
 });
-document.getElementById("worklogReportShareButton")?.addEventListener("click", () => {
-  shareWorklogDailyReport().catch((error) => {
-    if (error?.name !== "AbortError") alert("보내기 기능을 사용할 수 없어 보고서 미리보기를 유지합니다.");
-  });
+document.getElementById("worklogReportShareButton")?.addEventListener("click", (event) => {
+  void runReportExportAction(event.currentTarget, shareWorklogDailyReport);
 });
 document.getElementById("worklogReportArchiveButton")?.addEventListener("click", openWorklogReportArchive);
 document.getElementById("worklogReportPrintButton")?.addEventListener("click", () => {

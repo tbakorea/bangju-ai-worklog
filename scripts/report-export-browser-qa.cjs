@@ -1,0 +1,86 @@
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const { chromium } = require('playwright');
+const server = spawn('/usr/bin/python3', ['-m','http.server','8823'], {cwd:require('node:path').resolve(__dirname,'..'),stdio:'ignore'});
+(async()=>{let browser;try {
+ await new Promise(r=>setTimeout(r,600));
+ browser=await chromium.launch({headless:true,executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
+ for(const width of [390,820,1440]) {
+  const page=await browser.newPage({viewport:{width,height:1000}});
+  await page.route('**/*',r=>r.request().url().startsWith('http://127.0.0.1:8823/')?r.continue():r.abort());
+  await page.goto('http://127.0.0.1:8823/');
+  await page.evaluate(()=>window.eval(`
+    authState.user={id:'qa',email:'l9900820@naver.com'};
+    state.profile={...defaultProfile,email:authState.user.email,name:'추소영',org:'비욘드컴퍼니',workplace:'비욘드컴퍼니',approvalStatus:'approved'};
+    normalizeState();state.selectedEmployeeId='beyond-shared-manager';state.selectedDateKey='2026-12-15';
+    // A failed optional service must not block file export.
+    loadRevenueFeedback=loadFitnessReportIssues=async()=>{throw new Error('offline');};
+    isIOSLikeDevice=()=>true;
+    window.shares=[];window.shareMode='ok';
+    Object.defineProperty(navigator,'canShare',{configurable:true,value:()=>true});
+    Object.defineProperty(navigator,'share',{configurable:true,value:async data=>{
+      if(!navigator.userActivation.isActive) throw new DOMException('activation expired','NotAllowedError');
+      if(window.shareMode!=='ok')throw new DOMException('simulated',window.shareMode);
+      window.shares.push({name:data.files[0].name,size:data.files[0].size,type:data.files[0].type});
+    }});
+  `));
+  const files=await page.evaluate(()=>window.eval(`(async()=>{
+    const out=[];
+    for(const render of [renderWorklogReportCanvas,renderFitnessReportCanvas]) {
+      const c=await render();
+      for(const type of ['image/jpeg','image/png']){const b=await canvasToBlob(c,type);out.push({type:b.type,size:b.size});}
+      const pdf=createPdfBlobFromCanvas(c);out.push({type:pdf.type,size:pdf.size,header:(await pdf.text()).slice(0,8)});
+    }
+    // Void elements, entities, and ampersands are valid after serialization.
+    const special=await renderReportMarkupCanvas('<p>매출 &amp; 환불<br>확인&nbsp;완료</p>','p{color:black}',400,200);
+    out.push({size:(await canvasToBlob(special)).size});
+    await saveWorklogReportImage();return out;
+  })()`));
+  assert.ok(files.every(f=>f.size>1000));assert.equal(files[2].header,'%PDF-1.4');assert.equal(files[5].header,'%PDF-1.4');
+  assert.equal(await page.evaluate(()=>window.shares.length),0,'preparation must not call native share');
+  await page.getByRole('button',{name:'JPG 저장·공유',exact:true}).click();
+  assert.equal(await page.evaluate(()=>window.shares.length),1);
+  await page.evaluate(()=>window.shareMode='NotAllowedError');
+  await page.getByRole('button',{name:'JPG 저장·공유',exact:true}).click();
+  assert.match(await page.locator('#reportFileDelivery [role=status]').innerText(),/파일 열기/);
+  assert.equal(await page.locator('#reportFileDelivery a').count(),2);
+  await page.evaluate(()=>window.shareMode='AbortError');
+  await page.getByRole('button',{name:'JPG 저장·공유',exact:true}).click();
+  assert.match(await page.locator('#reportFileDelivery [role=status]').innerText(),/취소/);
+  const bounds=await page.locator('#reportFileDelivery').boundingBox();assert.ok(bounds.x>=0&&bounds.x+bounds.width<=width);
+  await page.screenshot({path:`/tmp/report-export-${width}.png`});
+  await page.locator('#reportFileDelivery').getByRole('button',{name:'닫기',exact:true}).click();
+  await page.evaluate(()=>window.eval('saveWorklogReportPdf()'));
+  assert.equal(await page.getByRole('button',{name:'PDF 저장·공유',exact:true}).count(),1);
+  await page.locator('#reportFileDelivery').getByRole('button',{name:'닫기',exact:true}).click();
+  await page.evaluate(()=>window.eval('shareWorklogDailyReport()'));
+  assert.equal(await page.locator('#reportFileDelivery a[download]').count(),2);
+  await page.locator('#reportFileDelivery').getByRole('button',{name:'닫기',exact:true}).click();
+  const guard=await page.evaluate(()=>window.eval(`(async()=>{
+    const button=document.createElement('button');button.textContent='JPEG 저장';let calls=0;
+    const action=async()=>{calls++;await new Promise(r=>setTimeout(r,40));};
+    await Promise.all([runReportExportAction(button,action),runReportExportAction(button,action)]);
+    return {calls,disabled:button.disabled,label:button.textContent};
+  })()`));
+  assert.deepEqual(guard,{calls:1,disabled:false,label:'JPEG 저장'});
+  await page.evaluate(()=>window.eval('isIOSLikeDevice=()=>false'));
+  const download=page.waitForEvent('download');await page.evaluate(()=>window.eval('saveWorklogReportPng()'));
+  assert.ok((await download).suggestedFilename().endsWith('.png'));
+  await page.evaluate(()=>window.eval(`
+    isIOSLikeDevice=()=>true;
+    document.getElementById('worklogReportSheet').hidden=false;
+    document.getElementById('worklogReportSheet').classList.add('is-open');
+  `));
+  await page.locator('#worklogReportImageButton').click();
+  await page.locator('#reportFileDelivery').waitFor({state:'visible'});
+  assert.equal(await page.locator('#worklogReportImageButton').isDisabled(),false);
+  await page.locator('#reportFileDelivery').getByRole('button',{name:'닫기',exact:true}).click();
+  await page.evaluate(()=>Object.defineProperty(navigator,'canShare',{configurable:true,value:()=>false}));
+  await page.locator('#worklogReportShareButton').click();
+  await page.locator('#reportFileDelivery').waitFor({state:'visible'});
+  assert.equal(await page.locator('#reportFileDelivery a[download]').count(),2);
+  assert.equal(await page.locator('#reportFileDelivery button').count(),1,'unsupported file sharing retains real file links');
+  console.log('PASS',width,'general/fitness JPEG PNG PDF; fresh-tap share; denied/cancel fallback; offline; duplicate lock; desktop download');
+  await page.close();
+ }
+} finally {await browser?.close();server.kill();}})().catch(e=>{console.error(e);process.exitCode=1;});
