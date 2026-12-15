@@ -411,16 +411,18 @@ check(
 );
 
 check(
-  "worklog reports share the lineage-deduplicated employee task list including arrived carryovers",
+  "daily reports separate unselected carryovers from the deduplicated task list",
   js.includes("function getReportArchiveTaskRefs")
     && /function getEmployeeWorklogTaskRefs[\s\S]{0,2600}isWorklogTaskDueForDate\(ref.task, ref.sourceDateKey, activeDateKey\)/.test(js)
     && /function getEmployeeWorklogTaskRefs[\s\S]{0,2800}!deletedFrom \|\| deletedFrom > activeDateKey/.test(js)
     && /function getReportArchiveTaskRefs[\s\S]{0,500}getEmployeeWorklogTaskRefs\(employee, dateKey, log\)/.test(js)
     && js.includes("function getEmployeeWorklogTaskLineage")
-    && js.includes("const tasks = getReportArchiveTasks(log, { employee, dateKey });")
+    && js.includes("const tasks = getReportArchiveTasks(log, { employee, dateKey, includeCarryover: false });")
+    && js.includes("options.includeCarryover !== false || !ref.isCarryover")
+    && js.includes("const backlogCount = getReportArchiveTaskRefs")
     && js.includes("reportCarryoverSourceDate")
     && js.includes("carryoverDetail"),
-  "reports must include arrived carryovers after new daily input, without reviving completed origins"
+  "daily reports must count historical pending tasks separately while preserving brought-in task dates"
 );
 
 check(

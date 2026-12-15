@@ -1438,6 +1438,7 @@ async function checkOverviewCommandBoard(browser) {
     const blankCard = [...document.querySelectorAll(".worklog-overview-employee-sheet")]
       .find((item) => item.querySelector("h3")?.textContent.includes("이소미"));
     return JSON.stringify({
+      participants: getWorklogOverviewGroups().flatMap(getOverviewGroupEmployeeEntries).length,
       kpiText: worklogKpi?.textContent?.replace(/\\s+/g, " ").trim() || "",
       taskRows: blankCard?.querySelectorAll(".overview-task-mini").length ?? -1,
       scheduleRows: blankCard?.querySelectorAll(".overview-schedule-mini").length ?? -1,
@@ -1445,7 +1446,7 @@ async function checkOverviewCommandBoard(browser) {
   })()`));
   const overviewProjectionMetrics = JSON.parse(overviewProjection);
   if (!overviewProjectionMetrics.kpiText.includes("업무일지")
-    || !overviewProjectionMetrics.kpiText.match(/[1-9][0-9]*\/9/)
+    || !overviewProjectionMetrics.kpiText.match(new RegExp("업무일지 *[1-9][0-9]*/" + overviewProjectionMetrics.participants + "(?![0-9])"))
     || overviewProjectionMetrics.taskRows !== 3
     || overviewProjectionMetrics.scheduleRows !== 3) {
     fail("representative overview should count any written worklog and keep empty previews compact", overviewProjection);
@@ -1467,7 +1468,8 @@ async function checkOverviewCommandBoard(browser) {
       pageModeAfterOpen: document.querySelector("#worklogMain")?.dataset.todayPage || "",
       exitVisible: Boolean(exitButton && !exitButton.hidden),
       exitText: exitButton?.textContent?.replace(/\\s+/g, " ").trim() || "",
-      fitnessLeak: /박주홍|홍현규|신세민|이다빈|김영채|피트니스/.test(boardText),
+      fitnessLeak: /박주홍|홍현규|신세민|이다빈|김영채|피트니스/.test(board?.querySelector('[data-coworker-site="bangju"]')?.textContent || ""),
+      separateFitness: Boolean(board?.querySelector('[data-coworker-site="fitness"] [data-coworker-worklog-open]')),
     };
     exitButton?.click();
     result.returnedView = document.body.dataset.activeView || "";
@@ -1475,13 +1477,13 @@ async function checkOverviewCommandBoard(browser) {
   })()`));
   const bangjuCoworkerMetrics = JSON.parse(bangjuCoworkerNavigation);
   if (!bangjuCoworkerMetrics.names[0]?.includes("이소미")
-    || bangjuCoworkerMetrics.fitnessLeak
+    || bangjuCoworkerMetrics.fitnessLeak || !bangjuCoworkerMetrics.separateFitness
     || bangjuCoworkerMetrics.selectedAfterOpen !== "bangju-finance-assistant"
     || bangjuCoworkerMetrics.pageModeAfterOpen !== "daily"
     || !bangjuCoworkerMetrics.exitVisible
     || !bangjuCoworkerMetrics.exitText.includes("전체 업무일지")
     || bangjuCoworkerMetrics.returnedView !== "worklog-overview") {
-    fail("Bangju coworker navigation should open Isomi without leaking fitness staff and return to all worklogs", bangjuCoworkerNavigation);
+    fail("Bangju coworker navigation should open Isomi with separate fitness staff and return to all worklogs", bangjuCoworkerNavigation);
   }
   const overviewDetailOpen = await page.evaluate(() => window.eval(`(() => {
     state.companyCommonWeeks ||= {};

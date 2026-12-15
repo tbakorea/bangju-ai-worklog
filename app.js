@@ -7316,21 +7316,7 @@ function setupWorklogOverviewInteractions(grid, dateKey) {
     button.addEventListener("click", async () => {
       const requestedEmployeeId = button.dataset.overviewEmployee;
       const targetView = button.dataset.overviewView || "bangju-log";
-      const employee = findEmployeeRecordById(requestedEmployeeId);
-      const employeeId = getEmployeeWorklogId(employee || { id: requestedEmployeeId }) || requestedEmployeeId;
-      state.selectedDateKey = button.dataset.overviewDate || dateKey;
-      state.selectedEmployeeId = employeeId;
-      if (targetView === "fitness-log") {
-        const targetPageIndex = getFitnessLogPages().findIndex((page) => page.type === "employee" && page.id === employeeId);
-        if (targetPageIndex >= 0) {
-          state.fitnessLogPage = targetPageIndex;
-          state.fitnessLogPageId = employeeId;
-        }
-      }
-      saveState({ fastSave: true });
-      switchView(targetView);
-      window.scrollTo({ top: 0, left: 0, behavior: "auto" });
-      await hydrateReadonlyWorklogOnDemand(employeeId, targetView);
+      await openOverviewEntry(requestedEmployeeId, targetView, button.dataset.overviewDate || dateKey);
     });
   });
   grid.querySelectorAll("[data-overview-directive-add]").forEach((button) => {
@@ -7435,6 +7421,177 @@ function renderWorklogOverview() {
   setupWorklogOverviewInteractions(grid, dateKey);
 }
 
+async function openOverviewEntry(requestedEmployeeId, targetView, dateKey) {
+  const employee = findEmployeeRecordById(requestedEmployeeId);
+  const employeeId = getEmployeeWorklogId(employee || { id: requestedEmployeeId }) || requestedEmployeeId;
+  state.selectedDateKey = dateKey;
+  state.selectedEmployeeId = employeeId;
+  if (targetView === "fitness-log") {
+    const targetPageIndex = getFitnessLogPages().findIndex((page) => page.type === "employee" && page.id === employeeId);
+    if (targetPageIndex >= 0) {
+      state.fitnessLogPage = targetPageIndex;
+      state.fitnessLogPageId = employeeId;
+    }
+  }
+  saveState({ fastSave: true });
+  switchView(targetView);
+  window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+  await hydrateReadonlyWorklogOnDemand(employeeId, targetView);
+}
+
+function showDailyWelcome() {
+  if (!authState.user || !isProfileApproved() || activeView === "auth") return;
+  const day = formatDateKey(new Date());
+  const key = "beyond.welcome." + authState.user.id;
+  try { if (localStorage.getItem(key) === day) return; } catch {}
+  const dialog = document.getElementById("dailyWelcome");
+  if (!dialog?.showModal || dialog.open || document.querySelector("dialog[open]")) return;
+  const manager = canAccessControlTower();
+  const notes = manager ? [
+    ["먼저, 막힌 곳부터.", "지원이 필요한 업무를 열어 보세요. 누가 무엇을 결정하면 다시 진행할 수 있을까요?"],
+    ["결정 하나로 여는 아침.", "보류된 일 한 건을 골라 다음 행동과 확인할 시간을 정해 보세요."],
+    ["팀의 흐름을 읽는 시간.", "지난 7일간 기록이 달라진 곳을 살펴보고, 먼저 현장의 이야기를 들어보세요."]
+  ] : [
+    ["한 가지에 집중하는 날.", "오늘 꼭 끝낼 일을 맨 위에 올리고, 언제 시작할지 일정에 적어 보세요."],
+    ["작은 진전을 남겨요.", "오늘의 첫 업무를 마치면 무엇이 달라지는지 한 문장으로 적어 보세요."],
+    ["함께 풀어 가는 하루.", "혼자 해결하기 어려운 일에는 ‘지원필요’를 표시하고 필요한 도움을 적어 주세요."]
+  ];
+  const [title, note] = notes[Math.floor(Date.parse(day) / 86400000) % notes.length];
+  dialog.querySelector("time").textContent = day.replaceAll("-", " . ");
+  dialog.querySelector("h2").textContent = title;
+  dialog.querySelector("p").textContent = note;
+  const action = dialog.querySelector("[data-start]");
+  action.textContent = manager ? "운영 현황 보기 →" : "오늘 시작 →";
+  action.onclick = () => {
+    dialog.close();
+    if (manager && canAccessControlTower()) switchView("control");
+  };
+  const second = dialog.querySelector("[data-more]");
+  second.textContent = manager ? "내 업무로" : "성장·코칭";
+  second.onclick = () => {
+    dialog.close();
+    if (!manager) switchView("ai");
+  };
+  dialog.showModal();
+  try { localStorage.setItem(key, day); } catch {}
+}
+
+let pulseHistory = null;
+
+function pulseScope(groups, day) {
+  return JSON.stringify([authState.user?.id, day, canAccessAllWorklogs(), groups.map(g => [g.id, ...g.ids])]);
+}
+
+// Older days are queried only on demand. Retain counts, never merge historical snapshots into today's editor.
+async function readPulseWeek(groups, day, target) {
+  const scope = pulseScope(groups, day);
+  const request = { scope, counts: [], loading: true };
+  pulseHistory = request;
+  renderPulse(target);
+  let date = day;
+  for (let i = 0; i < 6; i++) {
+    date = getPreviousCalendarDateKey(date);
+    if (pulseHistory !== request) return;
+    if (!canAccessControlTower() || !isProfileApproved() || scope !== pulseScope(groups, getActiveDateKey())) {
+      pulseHistory = null;
+      return;
+    }
+    try {
+      const rpc = canAccessAllWorklogs() ? "get_visible_worklog_states" : "get_coworker_worklog_states";
+      const { data, error } = await supabaseClient.rpc(rpc, { target_date: date });
+      if (error || !Array.isArray(data)) throw new Error("unavailable");
+      const selected = selectVisibleLogs(data, date);
+      const recorded = groups.flatMap(g => g.ids).filter(id => {
+        const log = selected.get(id)?.employeeLog;
+        return log && hasOverviewWorklogRecord(log);
+      });
+      request.counts.unshift({ date, count: recorded.length });
+    } catch {
+      request.counts.unshift({ date, count: null });
+    }
+  }
+  request.loading = false;
+  if (pulseHistory === request && ["control", "executive"].includes(activeView)) renderPulse(activeView);
+}
+
+function renderPulse(target) {
+  const host = document.getElementById(target + "Pulse");
+  if (!host) return;
+  host.onclick = null;
+  if (!authState.user || !isProfileApproved() || !canAccessControlTower() ||
+    (target === "executive" && !isRepresentativeProfile())) {
+    host.replaceChildren();
+    pulseHistory = null;
+    return;
+  }
+  const day = getActiveDateKey();
+  const seen = new Set();
+  const ownId = isRepresentativeProfile() ? "" : (getMappedProfileEmployeeId() || "profile-user");
+  const ownSite = getStaffSiteGroupForEmployee(getProfileEmployee())?.id || "bangju";
+  const groups = getWorklogOverviewGroups().filter(g => canAccessAllWorklogs() || g.id === ownSite).map(group => {
+    const ids = getOverviewGroupEmployeeEntries(group).map(row => row.employeeId)
+      .filter(id => id !== ownId && !seen.has(id) && seen.add(id));
+    return { ...group, ids };
+  });
+  const rows = groups.flatMap(group => group.ids.map(id => {
+    const log = state.employeeLogs?.[day]?.[id] || {};
+    const tasks = (log.tasks || []).filter(t => t.text?.trim() && t.status !== "취소");
+    const open = tasks.filter(t => !t.done && t.status !== "완료");
+    const blocker = open.find(t => t.status === "지원필요") || open.find(t => t.status === "보류");
+    return { id, group, blocker, written: hasOverviewWorklogRecord(log), total: tasks.length, done: tasks.length - open.length };
+  }));
+  const blocks = rows.filter(r => r.blocker).sort((a,b) => Number(b.blocker.status === "지원필요") - Number(a.blocker.status === "지원필요"));
+  const written = rows.filter(r => r.written).length;
+  const total = rows.reduce((n,r) => n + r.total, 0);
+  const done = rows.reduce((n,r) => n + r.done, 0);
+  const history = pulseHistory?.scope === pulseScope(groups, day) ? pulseHistory : null;
+  const dates = history?.counts.length ? [...history.counts, { date: day, count: written }] : [];
+  const prior = dates.slice(0, -1).filter(d => d.count !== null);
+  const avg = prior.length ? (prior.reduce((n,d) => n + d.count, 0) / prior.length).toFixed(1) : "";
+  const ready = hasVisibleWorklogRemoteReadSince(day, Date.now() - 120000);
+  const heading = day === formatDateKey(new Date()) ? "오늘의 운영 현황" : "선택일 운영 현황";
+  const expanded = host.querySelector("details")?.open;
+  host.innerHTML = `
+    <div class="pulse-head"><div><small>BEYOND OS　 /　 ${escapeHtml(day)}</small>
+      <h2>${blocks.length ? `지원·보류 확인 ${blocks.length}명` : heading}</h2></div>
+      <button type="button" data-surface>${target === "executive" ? "통합관제" : canAccessAllWorklogs() ? "전체 일지" : "사업장 일지"} ↗</button></div>
+    <div class="pulse-grid">
+      <div><small>일지 기록</small><strong>${written} / ${rows.length}명</strong></div>
+      <div><small>업무 완료</small><strong>${done} / ${total}건</strong></div>
+      <div><small>지원·보류</small><strong>${blocks.length}명</strong></div>
+    </div>
+    <div class="pulse-sites">${groups.map(g => {
+      const site = rows.filter(r => r.group === g);
+      return `<button type="button" data-site="${g.id}">${escapeHtml(g.label)} <b>${site.filter(r => r.written).length}/${site.length} ›</b></button>`;
+    }).join("")}</div>
+    ${blocks.length ? `<details ${expanded || (expanded == null && blocks.length <= 3) ? "open" : ""}>
+      <summary>지원 요청부터 확인하기 · ${blocks.length}명</summary>
+      ${blocks.map((r,i) => `<button type="button" data-case="${i}"><b>${escapeHtml(findEmployeeRecordById(r.id)?.name || r.group.label)} · ${r.blocker.status}</b>
+        <span>${escapeHtml(r.blocker.text)}</span> ›</button>`).join("")}
+      <small>지원이 필요한 조건과 다음 확인 시간을 담당자와 정해 보세요.</small></details>` : ""}
+    <div class="pulse-foot"><small>${ready ? "조회한 기록 기준" : "기기 기록 기준 · 동기화 미확인"}${ownId ? " · 본인 제외" : ""} · 일지는 업무·일정·메모 등 기록 인원</small>
+      <button type="button" data-week ${history?.loading ? "disabled" : ""}>${history?.loading ? "조회 중…" : dates.length ? "다시 조회" : "7일 추이 보기"}</button></div>
+    ${dates.length ? `<div class="pulse-bars">${dates.map(d => `<div><b>${d.count ?? "–"}</b><i style="height:${Math.max(2, 54 * d.count / (rows.length || 1))}px"></i>${d.date.slice(5).replace("-", "/")}</div>`).join("")}</div>
+      <small>선택일 명단 기준 기록 인원 · ${avg ? `직전 ${prior.length}일 평균 ${avg}명` : "비교 자료 없음"} · – 조회 실패<br>휴무와 근무 편성에 따라 달라질 수 있습니다.</small>` : ""}`;
+  host.onclick = event => {
+    const button = event.target.closest("button");
+    if (!button || activeView !== target || !canAccessControlTower() || !isProfileApproved() || day !== getActiveDateKey()) return;
+    const data = button.dataset;
+    if ("week" in data) return readPulseWeek(groups, day, target);
+    if ("case" in data) {
+      const row = blocks[data.case];
+      if (row && canReadEmployeeWorklog(row.id) && getWorklogOverviewGroups().some(g => g.id === row.group.id)) openOverviewEntry(row.id, row.group.view, day);
+      return;
+    }
+    if ("surface" in data && target === "executive") switchView("control");
+    else {
+      state.worklogOverviewScope = data.site || (canAccessAllWorklogs() ? "all" : ownSite);
+      switchView("worklog-overview");
+    }
+    window.scrollTo(0, 0);
+  };
+}
+
 function renderControlTower() {
   if (!isActiveRenderView("control")) return;
   const accessCard = document.getElementById("controlAccessCard");
@@ -7445,6 +7602,7 @@ function renderControlTower() {
   if (accessCard) accessCard.hidden = allowed;
   body.hidden = !allowed;
   if (accessLabel) accessLabel.textContent = allowed ? "전 사업장 운영 현황 · 모니터링 중" : "대표·지정 관리자 전용";
+  renderPulse("control");
   if (!allowed) return;
   renderSiteWeatherBoard("controlSiteWeatherBoard", getActiveDateKey());
 
@@ -7923,6 +8081,7 @@ function renderExecutiveManagement() {
   if (accessCard) accessCard.hidden = allowed;
   body.hidden = !allowed;
   if (accessLabel) accessLabel.textContent = allowed ? "경영 책임자 접근 중 · 오늘의 판단 · 지시 · 위임" : "경영 책임자 전용 · 의사결정과 개입사항";
+  renderPulse("executive");
   if (!allowed) return;
   renderExecutiveWorklog();
 
@@ -12629,6 +12788,7 @@ async function applySession(session) {
   // requests.
   const initialLandingView = getInitialLandingView();
   switchView(initialLandingView, { skipRemoteRefresh: true });
+  showDailyWelcome();
   renderAuthStatus("업무기록을 최신 상태로 불러오는 중입니다.");
   await loadRemoteWorklogForActiveDate();
   // 서버 원장을 먼저 병합한 뒤, 같은 로그인 계정·직원·날짜에만 속하는
@@ -12646,11 +12806,11 @@ async function applySession(session) {
   startApprovalNotificationPolling();
   startVisibleWorklogPolling();
   startExecutiveWorklogPolling();
-  resetWorklogLaunchToOwnProfile();
+  if (activeView === initialLandingView) resetWorklogLaunchToOwnProfile();
   renderAll();
   renderAuthStatus();
   const resolvedLandingView = getInitialLandingView();
-  if (resolvedLandingView !== initialLandingView) switchView(resolvedLandingView);
+  if (activeView === initialLandingView && resolvedLandingView !== initialLandingView) switchView(resolvedLandingView);
 }
 
 function scheduleRemoteSave(delay = 700, dateKey = getActiveDateKey()) {
@@ -14276,6 +14436,10 @@ async function refreshVisibleStaffWorklogsForActiveDate(options = {}) {
       if (refreshedSchedule) await loadDagymMonthlyPtSchedules(dateKey, { force: Boolean(options.forceDagym) });
     }
     if (activeView === "worklog-overview" && worklogsChanged) await loadRepresentativeCoachingFollowups(dateKey);
+    if (["control", "executive"].includes(activeView) && canAccessControlTower()) {
+      renderPulse(activeView);
+      return;
+    }
     if (!worklogsChanged && !refreshedSchedule) return;
     normalizeState();
     localStorage.setItem(storageKey, JSON.stringify(state));
@@ -14307,7 +14471,7 @@ function markVisibleWorklogRefreshChecked(dateKey = getActiveDateKey()) {
 function scheduleActiveWorklogRefresh() {
   const view = activeView;
   const dateKey = getActiveDateKey();
-  const canRefreshView = view === "fitness-log"
+  const canRefreshView = (view === "control" && canAccessControlTower()) || view === "fitness-log"
     || view === "worklog-overview"
     || isGeneralEmployeeWorklogView(view);
   if (!authState.session || !canRefreshView) return;
@@ -14330,7 +14494,8 @@ function startVisibleWorklogPolling() {
   if (!authState.user || !isProfileApproved()) return;
   authState.visibleWorklogsTimer = setInterval(() => {
     const isVisibleWorklog = ["worklog-overview", "fitness-log"].includes(activeView)
-      || isGeneralEmployeeWorklogView(activeView);
+      || isGeneralEmployeeWorklogView(activeView)
+      || (["control", "executive"].includes(activeView) && canAccessControlTower());
     if (document.visibilityState !== "visible" || !isVisibleWorklog) return;
     if (canAccessAllWorklogs()) refreshVisibleStaffWorklogsForActiveDate();
     else refreshCoworkerWorklogsForActiveDate();
@@ -14364,6 +14529,10 @@ async function refreshCoworkerWorklogsForActiveDate(options = {}) {
       refreshedSchedule = Boolean(worklogsChanged || !cached || Date.now() - Number(cached.loadedAt || 0) >= 5 * 60 * 1000);
       if (refreshedSchedule) await loadDagymMonthlyPtSchedules(dateKey);
     }
+    if (["control", "executive"].includes(activeView) && canAccessControlTower()) {
+      renderPulse(activeView);
+      return;
+    }
     if (!worklogsChanged && !refreshedSchedule) return;
     normalizeState();
     localStorage.setItem(storageKey, JSON.stringify(state));
@@ -14390,29 +14559,19 @@ function getVisibleWorklogRowsFingerprint(rows = [], dateKey = getActiveDateKey(
     .join("|")}`;
 }
 
-function mergeVisibleStaffWorklogStates(rows = [], dateKey = getActiveDateKey()) {
-  const fingerprint = getVisibleWorklogRowsFingerprint(rows, dateKey);
-  if (authState.visibleWorklogFingerprints?.get(dateKey) === fingerprint) {
-    const previousRecord = authState.visibleWorklogEmployeeRecords?.get(dateKey);
-    if (previousRecord) previousRecord.checkedAt = Date.now();
-    return false;
-  }
-  state.employeeLogs ||= {};
-  state.employeeLogs[dateKey] ||= {};
+function selectVisibleLogs(rows, dateKey, onSnapshot, onEmployee) {
   const candidatesByEmployee = new Map();
-  const visibleEmployeeIds = new Set();
-  const coworkerDirectory = new Map((authState.coworkerEmployees || []).map((employee) => [getEmployeeWorklogId(employee), employee]));
+  const result = new Map();
   [...rows].forEach((row) => {
     const remoteState = row?.state || {};
-    mergeSharedFitnessOperations(remoteState);
+    onSnapshot?.(remoteState);
     const profile = remoteState.profile || {};
     const mappedId = getProfileMappedEmployeeId(profile);
     const employee = resolveRemoteWorklogEmployee(row);
     if (!employee || !isAssignedWorklogEmployee(employee) || isRepresentativeWorklogEmployee(employee)) return;
     const employeeId = getEmployeeWorklogId(employee);
     if (!employeeId) return;
-    coworkerDirectory.set(employeeId, employee);
-    visibleEmployeeIds.add(employeeId);
+    onEmployee?.(employeeId, employee);
 
     const logs = remoteState.employeeLogs?.[dateKey] || {};
     const candidateIds = [...new Set([
@@ -14474,6 +14633,27 @@ function mergeVisibleStaffWorklogStates(rows = [], dateKey = getActiveDateKey())
       || Number(b.directOwner) - Number(a.directOwner)
       || String(b.row?.updated_at || "").localeCompare(String(a.row?.updated_at || ""))
     ))[0];
+    result.set(employeeId, selected);
+  });
+  return result;
+}
+
+function mergeVisibleStaffWorklogStates(rows = [], dateKey = getActiveDateKey()) {
+  const fingerprint = getVisibleWorklogRowsFingerprint(rows, dateKey);
+  if (authState.visibleWorklogFingerprints?.get(dateKey) === fingerprint) {
+    const previousRecord = authState.visibleWorklogEmployeeRecords?.get(dateKey);
+    if (previousRecord) previousRecord.checkedAt = Date.now();
+    return false;
+  }
+  state.employeeLogs ||= {};
+  state.employeeLogs[dateKey] ||= {};
+  const visibleEmployeeIds = new Set();
+  const coworkerDirectory = new Map((authState.coworkerEmployees || []).map((employee) => [getEmployeeWorklogId(employee), employee]));
+  const selectedLogs = selectVisibleLogs(rows, dateKey, mergeSharedFitnessOperations, (employeeId, employee) => {
+    coworkerDirectory.set(employeeId, employee);
+    visibleEmployeeIds.add(employeeId);
+  });
+  selectedLogs.forEach((selected, employeeId) => {
     state.employeeLogs[dateKey][employeeId] = {
       ...cloneWorklogLogForAudit(selected.employeeLog),
       employeeId,
@@ -26069,8 +26249,7 @@ function getReportArchiveTaskText(task = {}) {
 }
 
 function getReportArchiveTaskRefs(employee = {}, dateKey = getActiveDateKey(), log = {}) {
-  // 보고서와 입력 화면은 같은 목록을 사용한다. 오늘 새 업무를 적어도
-  // 도래한 이월 업무는 남기되, 원본과 사본은 계보별로 한 번만 표시한다.
+  // 계보별로 중복을 제거한 뒤 보고서에서 이전 미완료와 당일 업무를 분리한다.
   return getEmployeeWorklogTaskRefs(employee, dateKey, log);
 }
 
@@ -30372,6 +30551,14 @@ function switchView(view, options = {}) {
   view = view === "today" ? "bangju-log" : view;
   if (view !== "fitness-log" && fitnessMobileFocusMode !== "split") resetFitnessMobileFocusToSplit({ blur: true });
   ensureSelectedEmployeeForWorklogView(view);
+  if (view === "auth") {
+    document.getElementById("dailyWelcome")?.close();
+    pulseHistory = null;
+    for (const panel of document.querySelectorAll(".ops-pulse")) {
+      panel.replaceChildren();
+      panel.onclick = null;
+    }
+  }
   activeView = view;
   document.body.dataset.activeView = view;
   if (shouldHydrateRepresentativeControlForView(view)) {

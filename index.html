@@ -8,9 +8,27 @@
     <link rel="icon" href="data:," />
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
     <link rel="dns-prefetch" href="https://cdn.jsdelivr.net" />
-    <link rel="stylesheet" href="./styles.css?v=20261215-worklog-scope" />
+    <link rel="stylesheet" href="./styles.css?v=20261215-operations" />
   </head>
   <body>
+    <dialog id="dailyWelcome" aria-labelledby="dailyTitle">
+      <form method="dialog"><button aria-label="닫기">×</button></form>
+      <div class="dawn">
+        <small>BEYOND　 /　 DAILY NOTE</small>
+        <time></time>
+        <svg viewBox="0 0 480 160" aria-hidden="true" preserveAspectRatio="none">
+          <path fill="#62978b" d="M0 85 Q75 20 154 79 T320 76 T480 60 V160 H0Z"/>
+          <path fill="#26665b" d="M0 82 Q50 52 160 108 T370 93 L480 48 V160 H0Z"/>
+          <path fill="#12463f" d="M0 97 C160 45 190 180 480 80 V160 H0Z"/>
+          <path fill="#082f2b" d="M0 122 Q120 166 270 119 T480 130 V160 H0Z"/>
+          <path stroke="#fce2ae" stroke-width="1.6" fill="none" d="M339 90 Q245 107 302 115 T230 160"/>
+        </svg>
+      </div>
+      <div class="daily-copy">
+        <h2 id="dailyTitle"></h2><p></p>
+        <button type="button" data-start></button><button type="button" data-more></button>
+      </div>
+    </dialog>
     <main class="worklog-shell">
       <header class="worklog-header">
         <div>
@@ -155,6 +173,7 @@
           <p>통합관제는 대표와 대표가 지정한 관리자만 볼 수 있습니다. 직원설정의 직함 또는 지정 이메일 권한을 확인해주세요.</p>
         </div>
         <div class="control-tower-body" id="controlTowerBody">
+          <section class="ops-pulse" id="controlPulse" aria-label="운영 요약"></section>
           <div class="control-kpi-grid" id="controlKpiGrid"></div>
           <section class="site-weather-board" id="controlSiteWeatherBoard" aria-label="사업장별 날씨"></section>
           <section class="control-briefing-card">
@@ -224,6 +243,7 @@
           <p>대표 경영페이지는 대표와 대표가 직접 지정한 경영권한자만 볼 수 있습니다.</p>
         </div>
         <div class="executive-body" id="executiveBody">
+          <section class="ops-pulse" id="executivePulse" aria-label="운영 요약"></section>
           <section class="executive-personal-worklog" aria-labelledby="executivePersonalWorklogTitle">
             <header class="executive-personal-worklog-header">
               <div>
@@ -1505,7 +1525,7 @@
     <script src="./lib/smart-next-action.js?v=20261103-encouragement"></script>
     <script src="./lib/fitness-role-feedback.js?v=20261102-role-feedback"></script>
     <script src="./lib/fitness-customer-care.js?v=20261208"></script>
-    <script src="./lib/fitness-revenue-recovery.js?v=20261215-worklog-scope"></script>
-    <script src="./app.js?v=20261215-worklog-scope"></script>
+    <script src="./lib/fitness-revenue-recovery.js?v=20261215-operations"></script>
+    <script src="./app.js?v=20261215-operations"></script>
   </body>
 </html>
