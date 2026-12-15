@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const {spawn} = require('node:child_process');
 const {chromium} = require('playwright');
-const server = spawn('/Users/bangju/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/bin/python3', ['-m','http.server','8791'], {cwd:require('node:path').resolve(__dirname,'..'),stdio:'ignore'});
+const server = spawn('/usr/bin/python3', ['-m','http.server','8791'], {cwd:require('node:path').resolve(__dirname,'..'),stdio:'ignore'});
 const userId='11111111-1111-4111-8111-111111111111', employeeId='bangju-finance-manager';
 const now=new Date();
 const date=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
@@ -51,11 +51,12 @@ const run=(page,code)=>page.evaluate(code=>window.eval(code),code);
    for(const {page}of[phone,pc])assert.equal(await run(page,`loadRemoteEmployeeCarryoverContext('${date}')`),true);
    for(const {page}of[phone,pc])await run(page,`switchView('bangju-log')`);
    const before=await run(pc.page,`(()=>{const employee=getSelectedEmployee(),log=state.employeeLogs['${date}']['${employeeId}'];const model=buildWorklogDailyReportModel({employee,dateKey:'${date}',log});return model.tasks.map(t=>({text:t.text,source:t.carryoverSourceDate}));})()`);
-   assert.equal(before.length,2);assert(before.some(t=>t.text==='누적 방지 검증 업무'&&t.source===sourceDate));
+   assert.equal(before.length,1);assert.equal(before[0].text,'오늘 신규 업무');
    await run(phone.page,`(async()=>{
     const log=state.employeeLogs['${date}']['${employeeId}'];
     renderWorklogTaskBoard(log);
     const row=[...document.querySelectorAll('#worklogTaskBoard .worklog-task-row')].find(r=>r.querySelector('.task-text-input').value==='누적 방지 검증 업무');
+    row.closest('details')?.setAttribute('open','');
     row.querySelector('.task-cycle').click();
     await flushPendingRemoteSaves();
    })()`);

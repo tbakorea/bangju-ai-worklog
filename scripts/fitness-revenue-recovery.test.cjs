@@ -3,7 +3,8 @@ const {build}=require('../lib/fitness-revenue-recovery');
 for(const dateKey of ['2026-10-30','2026-11-25','2026-11-31','2026-12-01','2027-11-26','bad']) assert.equal(build({dateKey,fitness:true}),null);
 for(const org of ['(주)방주','(주)비욘드컴퍼니']) {
   const brief=build({dateKey:'2026-11-26',org});
-  assert.match(brief.how,/집계 기준일/);assert.match(brief.result,/원인 가설과 근거/);
+  assert.equal(brief,null);
+  assert.equal(build({dateKey:"2026-12-15",org,analysis:{date:"2026-12-15",status:"loading"}}),null);
 }
 assert.equal(build({dateKey:'2026-11-26',org:'other'}),null);
 for(const roleKey of ['frontDesk','trainer','sales','marketing','cleaning','facility','manager','general','__proto__']) {

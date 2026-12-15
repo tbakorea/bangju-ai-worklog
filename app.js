@@ -15024,6 +15024,8 @@ function openSmartNextAction(scope, itemId) {
   if (!target && item.target === "schedule") target = document.getElementById(fitness ? "fitnessAppointmentList" : "worklogAppointmentList");
   if (!target) target = board;
   if (!target) return;
+  const collapsedHistory = target.closest("details.worklog-previous-tasks");
+  if (collapsedHistory) collapsedHistory.open = true;
   if (fitness) resetFitnessMobileFocusToSplit({ blur: true }); else resetMobileDayFocusToSplit({ blur: true });
   target.scrollIntoView({ behavior: "smooth", block: "center" });
   target.classList.add("smart-action-target");
@@ -17875,7 +17877,7 @@ function formatWorkDuration(minutes = 0) {
 }
 
 function renderWorklogSummary(log) {
-  const tasks = getWorklogTaskRefs(log).map((ref) => ref.task).filter((task) => isActiveTask(task));
+  const tasks = getWorklogTaskRefs(log).filter(ref => !ref.isCarryover).map((ref) => ref.task).filter((task) => isActiveTask(task));
   const completed = tasks.filter((task) => task.done || task.status === "완료").length;
   const pending = tasks.filter((task) => !task.done && !["완료", "취소"].includes(task.status)).length;
   const nextEntry = getNextScheduleEntry(log);
@@ -18850,7 +18852,8 @@ function renderWorklogTaskBoard(log) {
   if (directivePanel) board.appendChild(directivePanel);
   const list = document.createElement("section");
   list.className = "worklog-task-list";
-  getVisibleWorklogTaskRefs(log, { view: activeView }).forEach((ref) => {
+  const refs = getVisibleWorklogTaskRefs(log, { view: activeView, compactEditable: true });
+  refs.filter(ref => !ref.isCarryover).forEach((ref) => {
     list.appendChild(renderWorklogTaskRow(ref, log));
   });
   const add = document.createElement("button");
@@ -18865,6 +18868,45 @@ function renderWorklogTaskBoard(log) {
   };
   list.appendChild(add);
   board.appendChild(list);
+  const backlog = refs.filter(ref => ref.isCarryover && isActiveTask(ref.task));
+  if (backlog.length) {
+    const details = document.createElement("details");
+    details.className = "worklog-previous-tasks";
+    details.style.cssText = "margin-top:12px;border:1px solid #aebbb2;padding:10px;min-width:0";
+    const summary = document.createElement("summary");
+    summary.textContent = `이전 미완료 ${backlog.length}건 · 펼쳐보기`;
+    summary.style.cssText = "font-weight:700;cursor:pointer;overflow-wrap:anywhere";
+    details.append(summary);
+    const note = document.createElement("p");
+    note.textContent = "과거 기록은 보존됩니다. 오늘 처리할 업무는 ‘오늘 업무로 가져오기’를 선택하세요. 오늘 기록한 업무만 일일보고서에 포함됩니다.";
+    note.style.cssText = "font-size:12px;line-height:1.5;overflow-wrap:anywhere";
+    details.append(note);
+    const view = activeView, dateKey = getActiveDateKey(), employeeId = log.employeeId;
+    for (const ref of backlog) {
+      const item = document.createElement("div");
+      item.style.cssText = "margin:8px 0;min-width:0";
+      const label = document.createElement("small");
+      label.textContent = `${ref.sourceDateKey} 기록`;
+      item.append(label, renderWorklogTaskRow(ref, log));
+      if (canEditCurrentWorklog(view)) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = "오늘 업무로 가져오기";
+        button.dataset.carryoverBring = "";
+        button.style.cssText = "min-height:40px;width:100%;white-space:normal";
+        button.onclick = () => {
+          if (activeView !== view || getActiveDateKey() !== dateKey || getSelectedLog().employeeId !== employeeId || !guardWorklogEdit(view)) return;
+          materializeWorklogCarryover(ref, log);
+          saveState();
+          renderEntries();
+          showAppToast("오늘 업무와 보고서에 포함했습니다");
+        };
+        item.append(button);
+      }
+      details.append(item);
+    }
+    board.append(details);
+  }
 }
 
 function renderFitnessTaskBoard(log) {
@@ -25800,7 +25842,7 @@ function renderReport() {
   if (!reportSurfaceOpen) return;
   const employee = getSelectedEmployee();
   const log = getSelectedLog();
-  const tasks = getReportArchiveTasks(log, { employee, dateKey: getActiveDateKey() });
+  const tasks = getReportArchiveTasks(log, { employee, dateKey: getActiveDateKey(), includeCarryover: isFitnessEmployeeRecord(employee) });
   const entries = (log.schedule || []).filter((entry) => getScheduleEntryText(entry));
   const attendance = state.attendance?.[getActiveDateKey()] || [];
   const employeeAttendance = attendance.find((item) => item.employeeId === employee.id);
@@ -26037,6 +26079,7 @@ function getReportArchiveTasks(log, options = {}) {
     ? getReportArchiveTaskRefs(options.employee, options.dateKey, log)
     : (log.tasks || []).map((task) => ({ task, sourceDateKey: options.dateKey || "", isCarryover: false, isPostponedFromOtherDate: false }));
   return refs
+    .filter(ref => options.includeCarryover !== false || !ref.isCarryover)
     .filter(({ task }) => getReportArchiveTaskText(task))
     .map((ref) => ({
       ...ref.task,
@@ -26129,7 +26172,8 @@ function formatWorklogSubmissionStatus(employeeId = "", dateKey = getActiveDateK
 
 function buildEmployeeArchiveReport(employee, dateKey) {
   const log = getReportArchiveEmployeeLog(employee, dateKey);
-  const tasks = getReportArchiveTasks(log, { employee, dateKey });
+  const tasks = getReportArchiveTasks(log, { employee, dateKey, includeCarryover: isFitnessEmployeeRecord(employee) });
+  const backlogCount = isFitnessEmployeeRecord(employee) ? 0 : getReportArchiveTaskRefs(employee, dateKey, log).filter(ref => ref.isCarryover && getReportArchiveTaskText(ref.task)).length;
   const entries = getReportArchiveScheduleEntries(log);
   const completed = tasks.filter((task) => task.done || task.status === "완료");
   const reportText = [...new Set([log.report, log.record].map((text) => String(text || "").trim()).filter(Boolean))].join("\n");
@@ -26167,6 +26211,7 @@ function buildEmployeeArchiveReport(employee, dateKey) {
       `2. 주요업무 (${completed.length}/${tasks.length})`,
       ...(tasks.length ? tasks.map((task) => `- ${task.priority || "?"} ${task.text} (${task.status || "예정"}${task.done ? ", 완료" : ""})`) : ["- 입력 대기"]),
       "",
+      ...(backlogCount ? [`이전 미완료 ${backlogCount}건 · 업무일지 별도 목록 확인 (오늘 업무 건수 제외)`] : []),
       `3. 시간별 일정 (${entries.length}건)`,
       ...(entries.length ? entries.map((entry) => `- ${entry.time || "--:--"} ${getScheduleEntryText(entry)}`) : ["- 입력 대기"]),
       ...(isFitness ? ["", "4. 피트니스 업무요약", ...fitnessLines] : []),
@@ -27638,13 +27683,14 @@ function buildWorklogDailyReportModel(options = {}) {
   const employee = options.employee || getSelectedEmployee();
   const dateKey = options.dateKey || getActiveDateKey();
   const log = options.log || getReportArchiveEmployeeLog(employee, dateKey);
-  const tasks = getReportArchiveTasks(log, { employee, dateKey });
+  const backlogCount = getReportArchiveTaskRefs(employee, dateKey, log).filter(ref => ref.isCarryover && getReportArchiveTaskText(ref.task)).length;
+  const tasks = getReportArchiveTasks(log, { employee, dateKey, includeCarryover: false });
   const schedule = getReportArchiveScheduleEntries(log);
   const completed = tasks.filter((task) => task.done || task.status === "완료");
   const pending = tasks.filter((task) => !task.done && !["완료", "취소", "위임"].includes(task.status));
   const issueTasks = tasks.filter((task) => ["지원필요", "보류", "연기"].includes(task.status));
   const tomorrowLog = getReportArchiveEmployeeLog(employee, getNextDateKey(dateKey));
-  const tomorrowTasks = getReportArchiveTasks(tomorrowLog, { employee, dateKey: getNextDateKey(dateKey) });
+  const tomorrowTasks = getReportArchiveTasks(tomorrowLog, { employee, dateKey: getNextDateKey(dateKey), includeCarryover: false });
   const tomorrowSchedule = getReportArchiveScheduleEntries(tomorrowLog);
   const siteKey = getSiteWeatherKeyForEmployee(employee);
   const weather = getWeatherRecordForSite(siteKey, dateKey);
@@ -27699,6 +27745,7 @@ function buildWorklogDailyReportModel(options = {}) {
     tomorrowRows: nextActions.length ? nextActions : ["명일 계획을 입력해주세요."],
     completedCount: completed.length,
     taskCount: tasks.length,
+    backlogCount,
     completionRate,
     evidenceCount: schedule.length + (reportText ? 1 : 0),
     aiEnabled,
@@ -27744,6 +27791,7 @@ function renderWorklogDailyReportTemplate(model = buildWorklogDailyReportModel()
       <div class="worklog-report-main-grid">
         <section class="worklog-report-table-section worklog-report-progress-section">
           <h3>1. 오늘의 우선업무</h3>
+          ${model.backlogCount ? `<p class="worklog-report-backlog-note" style="font-size:12px;line-height:1.4">이전 미완료 ${model.backlogCount}건은 업무일지의 ‘이전 미완료’ 목록에서 별도 확인합니다. 오늘 업무 건수에는 포함하지 않습니다.</p>` : ""}
           <table><thead><tr><th>우선</th><th>업무내용</th><th>상태</th></tr></thead><tbody>${taskRows.map((task) => `<tr class="worklog-report-task-${escapeAttr(task.key || "planned")}"><td>${escapeHtml(task.priority)}</td><td>${escapeHtml(task.text)}</td><td><span class="worklog-report-status is-${escapeAttr(task.key || "planned")}"><b>${escapeHtml(task.label || task.status || "예정")}</b><small>${escapeHtml(task.detail || "")}</small></span></td></tr>`).join("")}</tbody></table>
         </section>
         <section class="worklog-report-table-section worklog-report-schedule-section">
@@ -27917,6 +27965,7 @@ function buildWorklogDailyReportLines(model = buildWorklogDailyReportModel()) {
     `출퇴근: ${model.clock}`,
     "", "[금일 핵심 성과]", model.reportText || "업무보고 내용 없음",
     "", "[업무 진행 현황]", ...model.tasks.map((task) => `- ${task.priority} ${task.text} (${task.status})`),
+    ...(model.backlogCount ? [`이전 미완료 ${model.backlogCount}건 · 업무일지 별도 목록 확인 (오늘 업무 건수 제외)`] : []),
     "", "[시간대별 실행 내역]", ...model.schedule.map((entry) => `- ${entry.time} ${entry.text} (${entry.type})`),
     "", "[이슈·리스크·지원 요청]", ...model.issueRows.map((row) => `- ${row}`),
     ...getRevenueReportLines(model),

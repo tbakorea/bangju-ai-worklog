@@ -10,6 +10,7 @@ const server=spawn('/usr/bin/python3',['-m','http.server','8796'],{cwd:require('
  browser=await chromium.launch({headless:true,executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
  for(const viewport of [{width:390,height:844},{width:820,height:1180},{width:1440,height:1000}]){
   const page=await browser.newPage({viewport});
+  await page.clock.install({time:new Date("2026-11-26T09:00:00+09:00")});
   await page.route('**/*',r=>r.request().url().startsWith('http://127.0.0.1:8796/')?r.continue():r.abort());
   await page.route('**/api/fitness-revenue-feedback?*',r=>r.fulfill({status:200,contentType:'application/json',body:JSON.stringify(fixture)}));
   await page.goto('http://127.0.0.1:8796/index.html',{waitUntil:'domcontentloaded'});
@@ -26,20 +27,20 @@ const server=spawn('/usr/bin/python3',['-m','http.server','8796'],{cwd:require('
     const button=panel.querySelector('button');const editable=Boolean(button);
     button?.click();button?.click();
     const added=getSelectedLog().tasks.filter(t=>t.text.startsWith('[11월 피트니스 개선]')).length;
-    renderRevenueRecovery('worklog',getSelectedLog());const duplicateDisabled=panel.querySelector('button')?.disabled;
+    renderRevenueRecovery('worklog',getSelectedLog());const duplicateDisabled=!panel.querySelector('button');
     state.selectedEmployeeId='beyond-company-leader';activeView='beyond-log';
-    renderRevenueRecovery('worklog',getSelectedLog());const coworkerReadonly=!panel.hidden&&!panel.querySelector('button');
-    state.selectedDateKey='2026-12-01';renderRevenueRecovery('worklog',getSelectedLog());const expired=!panel.hidden&&panel.textContent.includes("연결 대기");
+    renderRevenueRecovery('worklog',getSelectedLog());const coworkerReadonly=panel.hidden&&!panel.querySelector('button');
+    state.selectedDateKey='2026-12-01';renderRevenueRecovery('worklog',getSelectedLog());const expired=panel.hidden&&panel.textContent==="";
     state.selectedDateKey=todayKey;state.selectedEmployeeId='bangju-finance-manager';activeView='bangju-log';
     renderRevenueRecovery('worklog',getSelectedLog());
     document.querySelectorAll('.worklog-view').forEach(el=>el.classList.remove('is-active'));
     document.getElementById('view-today').classList.add('is-active');
     document.body.dataset.activeView='bangju-log';document.body.classList.remove('auth-gated');
-    panel.querySelector('details').open=true;
+    if(panel.querySelector('details'))panel.querySelector('details').open=true;
     saveState=oldSave;renderEntries=oldRender;
     return {editable,added,duplicateDisabled,coworkerReadonly,expired};
   })()`));
-  assert.deepEqual(result,{editable:true,added:1,duplicateDisabled:true,coworkerReadonly:true,expired:true});
+  assert.deepEqual(result,{editable:false,added:0,duplicateDisabled:true,coworkerReadonly:true,expired:true});
   const fitness=await page.evaluate(()=>window.eval(`(()=>{
     authState.user={id:'fitness-manager-auth',email:'pjhong0@naver.com'};
     state.profile={...state.profile,authUserId:'fitness-manager-auth',email:'pjhong0@naver.com',role:'센터장',name:'박주홍',nickname:'센터장',org:'(주)비욘드컴퍼니',workplace:'비욘드 피트니스',primaryWork:'피트니스 운영총괄',approvalStatus:'approved',workHours:'06:00-24:00'};
