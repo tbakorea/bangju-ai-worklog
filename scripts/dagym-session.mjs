@@ -51,6 +51,7 @@ export async function ensureDagymSession(page, options = {}) {
   let health = readHealth(statePath);
   let step = "open-centre";
   const report = (status, ok = false) => {
+    if (ok) { delete health.errorType; delete health.stage; }
     health = { ...health, status, ok, ...(ok ? { lastLoginAttemptAt: null } : {}), checkedAt: new Date().toISOString() };
     writeHealth(statePath, health);
     return { ok, status };
@@ -125,6 +126,14 @@ export async function ensureDagymSession(page, options = {}) {
 async function main() {
   let stage = 'connect';
   const statePath = path.resolve('work/dagym-sync/session-health.json');
+  // CDP can crash outside the awaited Playwright call. Leave a current failure
+  // receipt for the launcher's single owned-browser restart, never retry login.
+  process.once('uncaughtExceptionMonitor', error => {
+    if (/playwright-core/.test(error?.stack || '') && /_CRSession|CRConnection/.test(error.stack)) {
+      const health = readHealth(statePath);
+      writeHealth(statePath, { ...health, ok: false, status: stage === 'login' && health.lastLoginAttemptAt ? 'session_interrupted' : 'browser_connection_failed', stage, checkedAt: new Date().toISOString() });
+    }
+  });
   const deadline = setTimeout(() => {
     writeHealth(statePath, { ok: false, status: 'session_check_timeout', stage, checkedAt: new Date().toISOString() });
     console.error('다짐 세션 점검 제한시간 초과');

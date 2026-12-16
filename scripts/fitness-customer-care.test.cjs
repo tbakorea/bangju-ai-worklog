@@ -22,3 +22,10 @@ test('render escapes member content, no sending control, weekly only for manager
  assert.match(html,/담당자 확인 과제 생성/); assert.match(html,/발송 기능은 연결 전/);
  assert.match(care.render([],'2026-12-08',true),/주 1회 전체 안내 준비/);
 });
+test('first week and win-back require consent and suppress repeat contacts',()=>{
+ const lead={...base,membershipExpiresOn:null,addedOn:'2026-12-04'};
+ assert.equal(care.recommendation(lead,'2026-12-08').type,'consultation');
+ assert.equal(care.recommendation({...lead,marketingConsent:false},'2026-12-08'),null);
+ assert.equal(care.recommendation(base,'2026-12-29').type,'recontact');
+ assert.equal(care.recommendation({...base,followups:[{actionType:'recontact',status:'completed',updatedAt:'2026-12-19T01:00:00Z'}]},'2026-12-29'),null);
+});

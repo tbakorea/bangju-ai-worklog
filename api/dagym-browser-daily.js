@@ -19,7 +19,7 @@ const SYNC_SECRET = String(process.env.DAGYM_BROWSER_SYNC_SECRET || "");
 const configuredAnonKey = String(process.env.SUPABASE_ANON_KEY || "").trim();
 const SUPABASE_ANON_KEY = isJwtLike(configuredAnonKey) ? configuredAnonKey : DEFAULT_SUPABASE_ANON_KEY;
 const CENTER_KEY = "beyond-fitness";
-const METRIC_KEYS = ["visits", "newMembers", "renewals", "expiring", "ptBookings", "noShows", "lockerExpiring", "sales"];
+const METRIC_KEYS = ["activeMembers", "visits", "newMembers", "renewals", "expiring", "ptBookings", "noShows", "lockerExpiring", "sales"];
 
 function secureEqual(left = "", right = "") {
   const a = Buffer.from(String(left));

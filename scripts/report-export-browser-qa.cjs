@@ -28,6 +28,7 @@ const server = spawn('/usr/bin/python3', ['-m','http.server','8823'], {cwd:requi
     const out=[];
     for(const render of [renderWorklogReportCanvas,renderFitnessReportCanvas]) {
       const c=await render();
+      if(render===renderFitnessReportCanvas && (c.height!==3508 || splitReportCanvasIntoA4Pages(c).length!==2)) throw Error('fitness A4 pagination');
       for(const type of ['image/jpeg','image/png']){const b=await canvasToBlob(c,type);out.push({type:b.type,size:b.size});}
       const pdf=createPdfBlobFromCanvas(c);out.push({type:pdf.type,size:pdf.size,header:(await pdf.text()).slice(0,8)});
     }

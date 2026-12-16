@@ -15425,6 +15425,23 @@ body.physical-phone-device #view-fitness-log .fitness-log-schedule-panel .fitnes
   font-weight: 760;
 }
 
+.center-playbook {box-sizing:border-box;width:min(100%,210mm);min-height:297mm;margin:14px auto 0;padding:32px;background:#fffefa;color:#143d32;font:500 14px/1.55 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+.center-playbook header {padding:22px 24px;background:#103e32;color:white;border-radius:12px}
+.center-playbook h2 {font-size:30px;margin:3px 0 6px;letter-spacing:-1px;color:white}
+.center-playbook h3 {font-size:16px;margin:22px 0 9px;border-bottom:1px solid #b9cfc4;padding-bottom:6px}
+.center-playbook small {display:block;font-size:12px;opacity:.86;margin:7px 0}
+.cp-grid,.cp-times {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.cp-grid div,.cp-times div {padding:10px;background:#eef4ec;border-radius:6px;font-size:12px}
+.cp-grid strong {display:block;font-size:18px;letter-spacing:-.6px}
+.cp-times div {padding:6px 9px;background:#f5f3ec}
+.center-playbook aside {background:#e9f4ee;border-left:4px solid #237759;padding:13px 15px;margin:12px 0}
+.center-playbook .cp-step {display:grid;grid-template-columns:146px 1fr;gap:8px;margin:9px 0}
+.center-playbook footer {margin-top:20px;font-size:13px;padding:12px;background:#143d32;color:white;text-align:center}
+
+@media(max-width:760px) {
+  #fitnessReportPreview .center-playbook {width:720px;max-width:none;transform-origin:top left;transform:scale(var(--fitness-report-scale,.48));margin-top:var(--cp-offset,12px)}
+}
+
 .fitness-report-preview {
   overflow: auto;
   background: rgba(17, 20, 17, 0.035);

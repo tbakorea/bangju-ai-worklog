@@ -120,7 +120,7 @@ function isAssignedTo(access, assignedEmployeeId = "") {
 
 async function listMembers(user, access) {
   const [members, consents, contracts, sessions, followups] = await Promise.all([
-    rest("fitness_members?select=id,center_key,name_ciphertext,phone_ciphertext,assigned_employee_id,status,updated_at&order=updated_at.desc&limit=500"),
+    rest("fitness_members?select=id,center_key,name_ciphertext,phone_ciphertext,assigned_employee_id,status,created_at,updated_at&order=updated_at.desc&limit=500"),
     restAll("member_consents?select=member_id,required_use_consent,marketing_consent,sms_consent,kakao_consent,app_push_consent,consent_source,consent_version,evidence_reference,consented_at,withdrawn_at&order=member_id"),
     restAll("member_contracts?select=member_id,contract_type,expires_on,pt_remaining_count,status,updated_at&order=expires_on.desc.nullslast,id.asc"),
     rest(`member_pt_sessions?scheduled_at=gte.${new Date(Date.now() - 86400000).toISOString()}&select=member_id,trainer_employee_id,scheduled_at,status,remaining_after&order=scheduled_at.asc&limit=500`),
@@ -136,6 +136,11 @@ async function listMembers(user, access) {
       ptByMember.set(row.member_id, { remaining: (previous?.remaining || 0) + row.pt_remaining_count });
     }
   });
+  // Newer active or pending contracts take precedence over an expired pass.
+  const blocked = new Set(contracts.filter(c => c.contract_type === "membership" && c.status === "pending").map(c => c.member_id));
+  for (const c of contracts) {
+    if (c.contract_type === "membership" && c.status === "expired" && !blocked.has(c.member_id) && !contractByMember.has(c.member_id)) contractByMember.set(c.member_id, c);
+  }
   const sessionsByMember = new Map();
   sessions.forEach((row) => {
     if (!sessionsByMember.has(row.member_id)) sessionsByMember.set(row.member_id, []);
@@ -157,6 +162,8 @@ async function listMembers(user, access) {
       id: row.id,
       name: decrypt(row.name_ciphertext),
       maskedPhone: maskPhone(phone),
+      membershipPending: blocked.has(row.id),
+      addedOn: row.created_at ? new Date(Date.parse(row.created_at) + 32400000).toISOString().slice(0,10) : null,
       membershipExpiresOn: contract.expires_on || null,
       ptRemainingCount: ptByMember.get(row.id)?.remaining ?? null,
       contractUpdatedAt: contract.updated_at || null,

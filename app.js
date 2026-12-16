@@ -777,7 +777,7 @@ function createFitnessOpsManual() {
 
 function createFitnessGoals() {
   return {
-    monthlyRevenueTarget: "30000000",
+    monthlyRevenueTarget: "40000000",
     revenue90DayTarget: "50000000",
     memberTarget: "260",
     ptTarget: "180",
@@ -787,6 +787,7 @@ function createFitnessGoals() {
 
 function createDagymOps() {
   return {
+    activeMembers: "",
     visits: "",
     newMembers: "",
     renewals: "",
@@ -1823,7 +1824,7 @@ function normalizeState() {
   if (!isRepresentativeProfile() && isMappedFitnessEmployee) state.fitnessWritableEmployeeId = mappedFitnessEmployeeId;
   state.fitnessGoals = { ...createFitnessGoals(), ...(state.fitnessGoals || {}) };
   // 오래된 로컬 상태가 현재 운영 목표보다 낮은 값을 되살리지 않도록 하한을 고정합니다.
-  state.fitnessGoals.monthlyRevenueTarget = String(Math.max(30000000, numberValue(state.fitnessGoals.monthlyRevenueTarget)));
+  state.fitnessGoals.monthlyRevenueTarget = String(Math.max(40000000, numberValue(state.fitnessGoals.monthlyRevenueTarget)));
   state.fitnessGoals.revenue90DayTarget = String(Math.max(50000000, numberValue(state.fitnessGoals.revenue90DayTarget)));
   state.dagymDaily = { ...(state.dagymDaily || {}) };
   const legacyDagymOps = { ...createDagymOps(), ...(state.dagymOps || {}) };
@@ -16481,7 +16482,7 @@ function getMemberFollowupTypeLabel(type = "") {
 
 function getMemberOutreachSummary(referenceDate = getActiveDateKey()) {
   const members = (memberOutreachState.members || []).filter((member) => member.status === "active" && member.marketingConsent);
-  const renewalCandidates = members.filter((member) => member.candidate?.days !== null && member.candidate.days <= 30);
+  const renewalCandidates = members.filter((member) => member.candidate?.days !== null && member.candidate.days >= 0 && member.candidate.days <= 30);
   const urgentCandidates = renewalCandidates.filter((member) => member.candidate?.days !== null && member.candidate.days <= 7);
   const openFollowups = members.flatMap((member) => (Array.isArray(member.followups) ? member.followups : []).map((followup) => ({ ...followup, member }))).filter(isMemberFollowupOpen);
   const dueToday = openFollowups.filter((followup) => getMemberFollowupDateKey(followup) === referenceDate);
@@ -16551,7 +16552,7 @@ function renderMemberOutreachList() {
       </div>
       <div class="member-outreach-actions">
         <button type="button" data-member-contact-reveal="${escapeHtml(member.id)}">연락처 확인</button>
-        <button type="button" data-member-followup="${escapeHtml(member.id)}" data-followup-type="renewal" ${member.candidate?.days === null || member.candidate.days > 30 ? "disabled title=\"만료 30일 전부터 생성\"" : ""}>재가입 안내</button>
+        <button type="button" data-member-followup="${escapeHtml(member.id)}" data-followup-type="renewal" ${member.candidate?.days === null || member.candidate.days < 0 || member.candidate.days > 30 ? "disabled title=\"만료 30일 전부터 생성\"" : ""}>재가입 안내</button>
         <button type="button" data-member-followup="${escapeHtml(member.id)}" data-followup-type="consultation">상담 배정</button>
         <button type="button" data-member-followup="${escapeHtml(member.id)}" data-followup-type="recontact">재연락 예약</button>
         ${activeFollowup ? `<button type="button" class="is-result" data-member-followup-complete="${escapeHtml(activeFollowup.id)}" data-member-name="${escapeHtml(member.name || "회원")}">결과 확인</button>` : ""}
@@ -17345,9 +17346,10 @@ function buildFitnessYesterdayBrief(dateKey = getActiveDateKey()) {
       value: dailySales !== null ? formatFitnessBriefMoney(dailySales) : sourceSalesKnown && isMonthToDateSales ? formatFitnessBriefMoney(monthSales) : "—",
       meta: dailySales !== null ? dailySalesBasis : sourceSalesKnown && isMonthToDateSales ? `${sourceDateKey} 월누계 · 일매출과 구분` : "확인된 자료 기준으로만 계산", tone: "normal" },
     { label: "월 매출", value: hasData && sourceSalesKnown ? formatFitnessBriefMoney(monthSales) : "—", meta: sourceSalesKnown ? `${formatFitnessBriefMoney(revenue.floorTarget)} 목표 · 페이스 ${monthPaceRate}%` : "매출자료 확인 전", tone: salesGap ? "attention" : "normal" },
-    { label: "방문·신규", value: hasData ? `${metrics.visits ?? "—"}명 · ${metrics.newMembers ?? "—"}명` : "—", meta: `신규+재등록 ${conversionCount ?? "—"}건`, tone: hasData && conversionTarget > conversionCount ? "attention" : "normal" },
+    { label: "방문·신규", value: hasData ? `${metrics.visits ?? "—"}회 · ${metrics.newMembers ?? "—"}명` : "—", meta: `신규+재등록 ${conversionCount ?? "—"}건`, tone: hasData && conversionTarget > conversionCount ? "attention" : "normal" },
     { label: "PT 예약", value: hasData ? `${metrics.ptBookings ?? "—"}건` : "—", meta: `노쇼·취소 ${metrics.noShows ?? "—"}건 · ${metrics.noShows === null || !(metrics.ptBookings > 0) ? "—" : noShowRate}%`, tone: metrics.noShows ? "attention" : "normal" },
     { label: "만료·재등록", value: hasData ? `${metrics.renewals ?? "—"}/${metrics.expiring ?? "—"}` : "—", meta: `대응률 ${metrics.renewals === null || !(metrics.expiring > 0) ? "—" : renewalCoverage}%`, tone: renewalGap ? "attention" : "normal" },
+    ...(canManageDagymOperations() ? [{ label: "회원 추이 · 매출 실행안", value: sourceDateKey, meta: fitnessGrowthNote(sourceDateKey, sourceRecord, priorRecord), tone: "normal" }] : []),
     { label: "동의 후속", value: memberOutreachState.loaded ? `${openFollowups.length}건` : memberCandidateText, meta: memberOutreachState.loaded ? `후보 ${renewalCandidates.length}명 · 기한경과 ${overdueFollowups.length}건` : "개인정보 동의 명부 확인", tone: urgentCandidates.length || overdueFollowups.length ? "attention" : "normal" },
   ];
   const actions = hasData ? [
@@ -25408,7 +25410,7 @@ function numberValue(value) {
   return Number.isFinite(number) ? number : 0;
 }
 
-function getFitnessRevenueLedgerAnalysis(monthlyTarget = 30000000) {
+function getFitnessRevenueLedgerAnalysis(monthlyTarget = 40000000) {
   const reference = fitnessRevenueLedgerReference;
   const previousYtd = reference.year2025.monthlySales
     .slice(0, reference.throughMonth)
@@ -25567,7 +25569,7 @@ function buildFitnessRevenueGrowthPlan(dateKey = getActiveDateKey()) {
           : "legacy-daily-sum";
   const latestDistance = latestRow ? Math.max(0, monthDays.length - 1 - monthDays.indexOf(latestRow.key)) : monthDays.length;
   const goals = { ...createFitnessGoals(), ...(state.fitnessGoals || {}) };
-  const floorTarget = Math.max(30000000, numberValue(goals.monthlyRevenueTarget));
+  const floorTarget = Math.max(40000000, numberValue(goals.monthlyRevenueTarget));
   const target90 = Math.max(50000000, numberValue(goals.revenue90DayTarget));
   const totalDays = getMonthDateKeys(monthKey).length || 30;
   const elapsedDays = Math.max(1, Number(String(dateKey).slice(8)) || 1);
@@ -25601,7 +25603,7 @@ function buildFitnessRevenueGrowthPlan(dateKey = getActiveDateKey()) {
     latestSourceDate: latestRow?.key || "",
     isStale: Boolean(latestRow && latestDistance > 1),
     requiresReview: !explicitMtd && !explicitDaily,
-    milestones: [floorTarget, Math.max(40000000, floorTarget), target90],
+    milestones: [...new Set([floorTarget, Math.max(floorTarget, target90)])],
   };
 }
 
@@ -25689,7 +25691,9 @@ function renderFitnessDashboard() {
   const consultationTarget = Math.max(1, numberValue(goals.consultationTarget));
   const ptTarget = Math.max(1, numberValue(goals.ptTarget));
   const memberTarget = Math.max(1, numberValue(goals.memberTarget));
-  const membersCurrent = 240 + summary.customerNew + summary.customerRenewal;
+  const sourceDateKey = getPreviousCalendarDateKey(getActiveDateKey());
+  const sourceRecord = state.dagymDaily?.[sourceDateKey];
+  const membersCurrent = nullableDagymMetric(sourceRecord?.activeMembers);
   const consultationRate = Math.min(100, Math.round((summary.consultation / consultationTarget) * 100));
   const ptRate = Math.min(100, Math.round((ptTotal / ptTarget) * 100));
   const memberRate = Math.min(100, Math.round((membersCurrent / memberTarget) * 100));
@@ -25700,12 +25704,12 @@ function renderFitnessDashboard() {
   });
 
   document.getElementById("fitnessKpiGrid").innerHTML = [
-    ["회원", `${membersCurrent}/${goals.memberTarget || 0}`, `${memberRate}%`],
+    ["유효회원", membersCurrent === null ? "—" : `${membersCurrent}/${goals.memberTarget || 0}`, membersCurrent === null ? "집계 대기" : `${sourceDateKey} · ${memberRate}%`],
     ["PT", `${ptTotal}/${goals.ptTarget || 0}`, `${ptRate}%`],
     ["상담", `${summary.consultation}/${goals.consultationTarget || 0}`, `${consultationRate}%`],
     ["영업행동", `${customerActions}건`, "오늘"],
     ["특이사항", `${summary.specialReports.length}건`, summary.specialReports.length ? "확인" : "정상"],
-    ["월매출", `${Math.round(revenue.sales / 10000).toLocaleString()}만`, revenue.basisLabel],
+    ["월매출", revenue.sourceDays ? `${Math.round(revenue.sales / 10000).toLocaleString()}만` : "—", revenue.basisLabel],
     ["90일 목표", `${Math.round(revenue.target90 / 10000).toLocaleString()}만`, "3개월"],
   ].map(([label, value, meta]) => `<article><span>${label}</span><strong>${value}</strong><em>${meta}</em></article>`).join("");
   renderFitnessOperatingGrowthLoop(revenue);
@@ -25716,6 +25720,11 @@ function renderFitnessDashboard() {
   const ledgerMembership = ledger.categories.find((item) => item.key === "membership");
   const ledgerDayPass = ledger.categories.find((item) => item.key === "dayPass");
   const coaching = [
+    ...(canManageDagymOperations() ? [
+      ["회원·매출 추이", fitnessTrendComparison(sourceDateKey)],
+      ["목표까지 · " + sourceDateKey, fitnessGrowthNote(sourceDateKey, sourceRecord, state.dagymDaily?.[getPreviousCalendarDateKey(sourceDateKey)])],
+      ["월 4,020만원 실행 예시", "회원권 30만원 × (신규 34 + 갱신 40 + 복귀 20건), PT 60만원 × 20건 가정. 결합상품은 중복 집계하지 마세요. 매주 실결제 단가와 잔여 수업 시간을 확인하고 환불·강사료·수수료·광고비를 뺀 기여이익으로 비교하세요."],
+    ] : []),
     ["매출 페이스", revenue.isStale || revenue.coverageRate < 80
       ? `다짐 매출자료의 최근 확인일은 ${revenue.latestSourceDate || "미확인"}이며 집계 기준은 ${revenue.basisLabel}입니다. 누락일을 0원으로 간주하지 말고 자료를 갱신한 뒤 상담·체험·재등록 행동을 배정하세요.`
       : revenue.gap
@@ -29099,12 +29108,12 @@ function renderFitnessSnsReportHtml(model = {}) {
 
 const fitnessOperatingBriefCache = new Map();
 async function loadFitnessOperatingBrief(model, { force = false } = {}) {
-  if (!authState.user || !authState.session?.access_token || !isProfileApproved() || model.isCenter || !isFitnessEmployeeRecord(model.employee)) return;
+  if (!authState.user || !authState.session?.access_token || !isProfileApproved() || (!model.isCenter && !isFitnessEmployeeRecord(model.employee))) return;
   const viewer = authState.user.id, key = `${viewer}:${model.dateKey}`;
   const old = fitnessOperatingBriefCache.get(key);
   if (!force && old?.promise) return old.promise;
   if (!force && old?.loadedAt && Date.now() - old.loadedAt < 60000) return;
-  const previous = old && ["complete", "partial"].includes(old.status) ? { date: old.date, sourceDate: old.sourceDate, status: old.status, counts: old.counts } : null;
+  const previous = old && ["complete", "partial"].includes(old.status) ? { date: old.date, sourceDate: old.sourceDate, status: old.status, counts: old.counts, slots: old.slots, asOf: old.asOf, recent: old.recent, prior: old.prior, days: old.days } : null;
   const entry = previous ? { ...previous, refreshing: true } : { status: "loading" }; fitnessOperatingBriefCache.set(key, entry);
   entry.promise = (async () => {
     try {
@@ -29117,14 +29126,14 @@ async function loadFitnessOperatingBrief(model, { force = false } = {}) {
       if (authState.user?.id !== viewer || fitnessOperatingBriefCache.get(key) !== entry) return;
       // Whitelist the safe projection even if an upstream response grows new fields later.
       fitnessOperatingBriefCache.set(key, { date: data.date, sourceDate: data.sourceDate, status: data.status,
-        counts: { visits: nullableDagymMetric(data.counts.visits), ptBookings: nullableDagymMetric(data.counts.ptBookings) }, loadedAt: Date.now() });
+        ...safeCenterBrief(data), counts: { visits: nullableDagymMetric(data.counts.visits), ptBookings: nullableDagymMetric(data.counts.ptBookings) }, loadedAt: Date.now() });
     } catch {
       if (authState.user?.id !== viewer || fitnessOperatingBriefCache.get(key) !== entry) return;
       fitnessOperatingBriefCache.set(key, previous ? { ...previous, refreshError: true, loadedAt: Date.now() } : { status: "unavailable", counts: {}, loadedAt: Date.now() });
     }
     if (authState.user?.id !== viewer) return;
     const current = buildFitnessReportModel();
-    if (current.dateKey === model.dateKey && current.employee.id === model.employee.id && !current.isCenter) refreshOpenFitnessReport(current);
+    if (current.dateKey === model.dateKey && current.employee.id === model.employee.id && current.isCenter === model.isCenter) refreshOpenFitnessReport(current);
   })();
   return entry.promise;
 }
@@ -29238,7 +29247,114 @@ function renderFitnessReportOperatingBriefHtml(model = {}) {
   `;
 }
 
+function fitnessTrendComparison(date) {
+  const records = state.dagymDaily || {};
+  const current = records[date];
+  const members = nullableDagymMetric(current?.activeMembers);
+  const comparisons = [7,30].map(days => {
+    const key = new Date(Date.parse(date) - days * 86400000).toISOString().slice(0,10);
+    const prior = nullableDagymMetric(records[key]?.activeMembers);
+    if (members === null || prior === null) return days + "일 전 대비 미확인";
+    const delta = members - prior;
+    return days + "일 전 대비 " + (delta > 0 ? "+" : "") + delta + "명";
+  });
+  const month = new Date(date + "T00:00:00Z");
+  month.setUTCDate(1);
+  month.setUTCMonth(month.getUTCMonth() - 1);
+  const priorKey = month.toISOString().slice(0,7) + date.slice(7);
+  const mtd = row => row?.domains?.sales?.period === "month-to-date" && row.quality !== "missing" ? nullableDagymMetric(row.sales) : null;
+  const sales = mtd(current), before = mtd(records[priorKey]);
+  const change = sales === null || before === null ? "전월 같은 날 누계 비교 대기" :
+    "전월 같은 날 누계 " + before.toLocaleString() + "원 → " + sales.toLocaleString() + "원" +
+    (before > 0 ? " (" + ((sales / before - 1) * 100).toFixed(1) + "%)" : "");
+  return date + " 기준 유효회원 · " + comparisons.join(" · ") + " / " + change;
+}
+
+function fitnessGrowthTargets(gap) {
+  // Incremental, mutually exclusive product lines. Do not count a bundled pass twice.
+  return [["신규",25,300000],["재등록",30,300000],["복귀",15,300000],["PT",30,600000]]
+    .map(([name,share,price]) => ({name,price,count:Math.ceil(gap * share / (100 * price))}));
+}
+
+function fitnessGrowthNote(sourceDate, record, prior) {
+  const count = nullableDagymMetric(record?.activeMembers);
+  const before = nullableDagymMetric(prior?.activeMembers);
+  const delta = count !== null && before !== null ? count - before : null;
+  const members = count === null ? "유효회원 집계 대기" : "수집 시점 유효회원 " + count + "명" +
+    (delta === null ? "" : " · 직전일 대비 " + (delta > 0 ? "+" : "") + delta + "명");
+  const sales = nullableDagymMetric(record?.sales);
+  if (sales === null || record?.domains?.sales?.period !== "month-to-date" || record.quality === "missing") return members + " · 월누계 확인 필요";
+  const target = Math.max(40000000,numberValue(state.fitnessGoals?.monthlyRevenueTarget));
+  const gap = Math.max(0,target-sales);
+  const days = getMonthDateKeys(sourceDate.slice(0,7)).length - Number(sourceDate.slice(-2));
+  const pace = days && gap ? " · 남은 " + days + "일 하루 " + Math.ceil(gap/days).toLocaleString() + "원" : "";
+  return members + " · 월누계 " + sales.toLocaleString() + "원 · 목표 " + target.toLocaleString() + "원 · 차액 " + gap.toLocaleString() + "원" + pace +
+    (days && gap ? " ｜ 추가 계약 예시(회원권 30만·PT 60만원 가정) " + fitnessGrowthTargets(gap).map(t=>t.name+" "+t.count+"건").join(" · ") : "");
+}
+
+function safeCenterBrief(data) {
+  const amount = n => Number.isSafeInteger(n) && n >= 0 ? n : null;
+  const slots = Array.isArray(data.schedule?.slots) ? data.schedule.slots.filter(s =>
+    /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(s?.time) && amount(s.total) > 0 &&
+    [s.free,s.completed,s.missed].every(n=>amount(n)!==null && n<=s.total)).map(s=>({
+      time:s.time,total:s.total,free:s.free,completed:s.completed,missed:s.missed,
+    })) : [];
+  return {slots,asOf:/^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(data.schedule?.asOf) ? data.schedule.asOf : "",
+    recent:amount(data.trend?.recent),prior:amount(data.trend?.prior),days:amount(data.trend?.days)};
+}
+
+function renderCenterPlaybook(model) {
+  const {dateKey,employee,isCenter,totals,operatingBrief} = model;
+  const brief = fitnessOperatingBriefCache.get(authState.user?.id + ":" + dateKey);
+  const source = getPreviousCalendarDateKey(dateKey);
+  const slots = brief?.slots || [];
+  const sum = key=>slots.reduce((n,s)=>n+s[key],0);
+  const trend = brief?.recent != null && brief?.prior != null ? brief.prior+" → "+brief.recent+"회" : "집계 대기";
+  const role = window.FitnessRoleFeedback?.role(employee,isCenter);
+  const actions = {
+    manager:"오픈 전 만료 7일 이내 담당자를 배정하고 마감 때 상담·재등록·보류를 대조하세요. PT는 잔여 시간과 강사료 차감 후 이익을 확인하세요.",
+    trainer:"유료 PT "+model.classStats.paid.today+"회 기록 · 마지막 수업 직후 회원이 달라진 점 한 가지와 다음 운동 목표를 함께 적으세요.",
+    frontDesk:"상담 "+numberValue(totals.consultation)+"건 기록 · 첫 방문 고객에게 운동 가능한 요일 두 개를 묻고 다음 방문 일시를 확정하세요.",
+    sales:"계약 "+numberValue(totals.contractTotal)+"건 기록 · 미결 상담의 보류 이유와 다시 연락할 날짜를 남기세요.",
+    marketing:"SNS "+numberValue(totals.snsPromotion)+"건 기록 · 문의 채널별 체험 예약과 실제 방문을 구분해 적으세요.",
+    cleaning:"첫 수업 전 탈의실을 확인하고 연속 수업 구간에는 자주 쓰는 기구부터 정리하세요.",
+    facility:"수업 전 기구와 동선을 점검하고 사용 불가 기구와 대체 장소를 담당자에게 공유하세요.",
+  };
+  const focus = actions[role] || operatingBrief.feedback?.action || "마감 전 다음 담당자와 확인 시간을 남기세요.";
+  const plans = [
+    ["신규 · 첫 7일","첫 방문 후 같은 요일·시간의 다음 운동을 예약하고 7일 안에 두 번째 방문을 확인합니다.","첫 운동에서 가장 편했던 기구가 무엇이었나요? 다음에도 같은 요일에 도와드릴까요?"],
+    ["만료 · D-30 / 7","30일 전 목표 변화를 묻고 7일 전에는 남은 기간과 재등록 의향을 확인합니다.","이용권 만료 전 운동 변화를 함께 정리해 드릴까요? 평일과 주말 중 언제가 편하세요?"],
+    ["종료 · 3~30일","갱신·휴회·거절 여부를 먼저 확인하고 복귀 장벽을 한 번만 묻습니다.","시간이 부담되셨다면 짧게 다시 시작할 수 있는 운동 순서를 안내해 드릴까요?"],
+  ];
+  const index = (Math.floor(Date.parse(dateKey)/86400000) + (role==="trainer"?1:role==="manager"?2:0)) % 3;
+  const [title,,message]=plans[index];
+  const management = canManageDagymOperations() && (isCenter || isFitnessCenterManagerEmployee(employee));
+  const note = management ? fitnessGrowthNote(source,state.dagymDaily?.[source],state.dagymDaily?.[getPreviousCalendarDateKey(source)]) : "";
+  const tiles=[["전일 방문",brief?.counts?.visits == null?"—":brief.counts.visits+"회"],["직전 7일 → 최근 7일",trend],["수업 일정",slots.length?sum("total")+"건":"—"],["출석 · 노쇼",slots.length?sum("completed")+" · "+sum("missed"):"—"]];
+  return `<article class="center-playbook">
+    <header><small>BEYOND FITNESS　/　02</small><h2>센터 운영 브리핑</h2><b>${escapeHtml(model.dateLabel)}　·　${escapeHtml(isCenter?"센터 전체":model.writer+" "+model.role)}</b></header>
+    <h3>01　다짐 운영 성과　·　${source} 마감 기준</h3>
+    <div class="cp-grid">${tiles.map(([k,v])=>`<div>${k}<strong>${v}</strong></div>`).join("")}</div>
+    <small>방문은 일별 합계 · 중복 방문 포함　/　${brief?.days??"—"}/14일 확인　/　${brief?.refreshError?"재조회 실패 · 이전 결과":brief?.status==="complete"?"마감 확인":brief?.status==="partial"?"일부 수집":"마감 확인 전"} · — 미확인</small>
+    ${note?`<p>${escapeHtml(note)}</p>`:""}
+    <h3>02　센터 전체 PT 시간표　·　${dateKey}</h3>
+    <div class="cp-times">${slots.map(s=>`<div><b>${s.time}</b>　${s.total}건${s.free?" · 무료 "+s.free:""}</div>`).join("")}</div>
+    <small>${slots.length?"예정·출석·노쇼 포함 · 취소·연기 제외　/　동기화 "+(brief.asOf||"시각 미확인"):"일정 미확인 · 예약이 없거나 연동 대기 중입니다. 다짐 원본을 확인하세요."}</small>
+    <h3>03　${escapeHtml(isCenter?"센터장":model.writer)}의 실행 포인트</h3>
+    <aside>${escapeHtml(focus)}${operatingBrief.missions?.find(m=>["assigned","in_progress"].includes(m.status)) ? "<br/>우선 미션 · "+escapeHtml(operatingBrief.missions.find(m=>["assigned","in_progress"].includes(m.status)).title) : ""}</aside>
+    <h3>04　회원 관리　·　오늘의 연습은 ${title}</h3>
+    ${plans.map(([k,v],i)=>`<p class="cp-step"><b>${i===index?"● ":""}${k}</b><span>${v}</span></p>`).join("")}
+    <aside><b>문자 예시　/　${title}</b><br/>안녕하세요, 비욘드피트니스입니다. ${message}</aside>
+    <small>예시 전용 · 자동 발송 없음. 수신 동의·거절·최근 연락 이력 확인 후 승인된 문구만 사용하세요.</small>
+    <footer>마감 기록　　응답 → 예약 → 방문 → 결제　 /　 보류 사유 · 담당자 · 다음 확인일</footer>
+  </article>`;
+}
+
 function renderFitnessReportTemplate(model = buildFitnessReportModel()) {
+  return renderFitnessJournal(model) + renderCenterPlaybook(model);
+}
+
+function renderFitnessJournal(model) {
   const scheduleRows = getFitnessReportScheduleRows(model.schedule);
   const taskRows = model.topTasks.map((task, index) => `<p><b>${index + 1}</b><span>${escapeHtml(task || "")}</span></p>`).join("");
   const tomorrowRows = model.tomorrowTasks.map((task, index) => `<p><b>${index + 1}</b><span>${escapeHtml(task || "")}</span></p>`).join("");
@@ -29572,7 +29688,9 @@ function fitFitnessReportPreview() {
   const availableWidth = Math.max(1, preview.clientWidth - horizontalPadding);
   const scale = Math.min(1, Math.max(0.3, availableWidth / pageWidth));
   preview.style.setProperty("--fitness-report-scale", String(scale));
-  preview.style.height = `${Math.ceil(page.offsetHeight * scale) + 4}px`;
+  const second = preview.querySelector(".center-playbook");
+  if (second) second.style.setProperty("--cp-offset", (page.offsetHeight * (scale - 1) + 12) + "px");
+  preview.style.height = `${Math.ceil((page.offsetHeight + (second?.offsetHeight || 0)) * scale) + 28}px`;
 }
 
 function closeFitnessReportSheet() {
@@ -30190,10 +30308,51 @@ function getFitnessReportExportCss(reportHeight = 1754) {
   `;
 }
 
-async function renderFitnessReportCanvas() {
-  const model = buildFitnessReportModel();
-  const height = getFitnessReportExportHeight(model);
-  return renderReportMarkupCanvas(renderFitnessReportTemplate(model), getFitnessReportExportCss(height), 1240, height);
+async function renderFitnessReportCanvas(model = buildFitnessReportModel()) {
+  const viewer = authState.user?.id;
+  await Promise.race([
+    Promise.allSettled([loadFitnessOperatingBrief(model), loadFitnessReportDagymSources(model.dateKey)]),
+    new Promise(resolve => setTimeout(resolve, 4500)),
+  ]);
+  if (viewer !== authState.user?.id) throw Error("계정이 변경되었습니다. 보고서를 다시 열어주세요.");
+  const current = buildFitnessReportModel();
+  if (current.dateKey !== model.dateKey || current.employee.id !== model.employee.id || current.isCenter !== model.isCenter) throw Error("대상이 변경되었습니다. 보고서를 다시 열어주세요.");
+  return composeFitnessPages(current);
+}
+
+async function composeFitnessPages(model) {
+  const width = 1240, height = Math.round(width * 297 / 210);
+  const css = getFitnessReportExportCss(height) + `
+.center-playbook {box-sizing:border-box;width:min(100%,210mm);min-height:297mm;margin:14px auto 0;padding:32px;background:#fffefa;color:#143d32;font:500 14px/1.55 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+.center-playbook header {padding:22px 24px;background:#103e32;color:white;border-radius:12px}
+.center-playbook h2 {font-size:30px;margin:3px 0 6px;letter-spacing:-1px;color:white}
+.center-playbook h3 {font-size:16px;margin:22px 0 9px;border-bottom:1px solid #b9cfc4;padding-bottom:6px}
+.center-playbook small {display:block;font-size:12px;opacity:.86;margin:7px 0}
+.cp-grid,.cp-times {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.cp-grid div,.cp-times div {padding:10px;background:#eef4ec;border-radius:6px;font-size:12px}
+.cp-grid strong {display:block;font-size:18px;letter-spacing:-.6px}
+.cp-times div {padding:6px 9px;background:#f5f3ec}
+.center-playbook aside {background:#e9f4ee;border-left:4px solid #237759;padding:13px 15px;margin:12px 0}
+.center-playbook .cp-step {display:grid;grid-template-columns:146px 1fr;gap:8px;margin:9px 0}
+.center-playbook footer {margin-top:20px;font-size:13px;padding:12px;background:#143d32;color:white;text-align:center}
+
+    .fitness-report-page,.center-playbook {height:auto!important;min-height:0!important;overflow:visible!important;margin:0!important}
+    .center-playbook {width:794px!important;}
+  `;
+  const host = document.createElement("div");
+  host.style.cssText = "position:fixed;top:0;left:-20000px;visibility:hidden;width:1240px";
+  const root = host.attachShadow({mode:"open"});
+  root.innerHTML = "<style>" + css + "</style>" + renderFitnessReportTemplate(model);
+  document.body.append(host);
+  try {
+    await document.fonts.ready;
+    const pages = [...root.querySelectorAll("article.fitness-report-page,article.center-playbook")].map(page=>{
+      const scale = Math.min(width / page.scrollWidth, (height - 4) / page.scrollHeight);
+      const x = (width - page.scrollWidth * scale) / 2;
+      return `<div style="position:relative;overflow:hidden;width:${width}px;height:${height}px"><div style="position:absolute;left:${x}px;top:0;transform-origin:0 0;transform:scale(${scale})">${page.outerHTML}</div></div>`;
+    });
+    return renderReportMarkupCanvas(pages.join(""), css, width, height * 2);
+  } finally { host.remove(); }
 }
 
 async function renderReportMarkupCanvas(markup, css, width, height) {

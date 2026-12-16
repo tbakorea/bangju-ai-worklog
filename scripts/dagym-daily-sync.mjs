@@ -244,6 +244,7 @@ function collectMetrics(captures) {
   const sales = captures.sales?.text || "";
   const membership = `${members} ${sales}`;
   const metrics = {
+    activeMembers: firstNumber(members, [/(?:^|\s)(?:유효|활동|이용\s*중|활성)\s*회원(?:\s*수)?\s*[:：]?\s*([\d,]+)\s*명/]),
     visits: firstNumber(attendance, [/(?:출석한\s*회원|출석|입장|방문)(?:\s*(?:회원|인원|수))?\s*[:：]?\s*([\d,]+)\s*(?:명|건)?/i]),
     newMembers: firstNumber(membership, [/(?:신규\s*(?:등록|회원)|신규)\s*[:：]?\s*([\d,]+)\s*(?:명|건)?/i]),
     renewals: firstNumber(membership, [/(?:재등록|갱신|연장)\s*[:：]?\s*([\d,]+)\s*(?:명|건)?/i]),
@@ -306,6 +307,7 @@ async function main() {
   if (!captures.members.ok) captures.members = await captureMembersViaMenu(page, attendanceStart);
   page.off("request", rememberSaleQuery);
   const metrics = collectMetrics(captures);
+  if (!captures.members.ok || !captures.members.authenticated || captures.members.period !== "point-in-time") delete metrics.activeMembers;
   try {
     const detail = await composition.captureSalesComposition(context, saleRequests, targetDate, metrics.sales);
     if (detail) metrics.salesComposition = detail;

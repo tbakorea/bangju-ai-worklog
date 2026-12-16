@@ -23,3 +23,11 @@ test('approved fitness staff can retrieve safe counts; unapproved and other orga
  const result=await run();assert.equal(result.code,200);assert.equal(result.body.sourceDate,'2026-11-02');assert.equal(result.body.counts.visits,20);assert.ok(!JSON.stringify(result.body).includes('987654321'));assert.ok(calls.some(url=>url.includes('profiles?id=eq.'+own)));assert.ok(calls.some(url=>url.includes('snapshot_date=eq.2026-11-02')));
  }finally{global.fetch=oldFetch;if(oldKey===undefined)delete process.env.SUPABASE_SERVICE_ROLE_KEY;else process.env.SUPABASE_SERVICE_ROLE_KEY=oldKey;}
 });
+test('KST times group simultaneous PT without identity and honor moved classes',()=>{
+ const r={scheduled_at:'2026-12-14T22:00:00Z',status:'scheduled',name:'private'};
+ assert.deepEqual(handler.centerSlots([r,{...r,status:'completed',session_type:'free'},{...r,status:'cancelled'},{...r,worklog_scheduled_at:'2026-12-15T15:00:00Z'}],'2026-12-15'),[{time:'07:00',total:2,free:1,completed:1,missed:0}]);
+});
+test('incomplete attendance weeks are never zero filled',()=>{
+ const rows=Array.from({length:7},(_,i)=>({snapshot_date:'2026-12-0'+(i+1),quality:'partial',metrics:{visits:i},domains:{attendance:{ok:true,authenticated:true,rangeVerified:true,period:'daily'}}}));
+ assert.deepEqual(handler.visitTrend(rows,'2026-12-08'),{recent:21,prior:null,days:7});
+});

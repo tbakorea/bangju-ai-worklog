@@ -215,11 +215,11 @@ check(
 );
 check(
   "fitness revenue coaching protects data quality and enforces operating targets",
-  js.includes("Math.max(30000000")
+  js.includes("Math.max(40000000")
     && js.includes("Math.max(50000000")
     && js.includes("revenue.isStale || revenue.coverageRate < 80")
     && js.includes("누락일을 0원으로 간주하지 말고"),
-  "sales coaching must distinguish missing data from zero revenue and keep 30M/50M target floors"
+  "sales coaching must distinguish missing data from zero revenue and keep 40M/50M target floors"
 );
 check("fitness coach keeps OpenAI key server-side", fitnessCoachApi.includes("process.env.OPENAI_API_KEY") && !js.includes("OPENAI_API_KEY"));
 check("fitness coach verifies signed-in user", fitnessCoachApi.includes("/auth/v1/user") && fitnessCoachApi.includes("Authorization"));

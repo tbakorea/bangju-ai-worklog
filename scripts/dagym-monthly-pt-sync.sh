@@ -57,18 +57,13 @@ if [ "$SYNC_FORCE" != "1" ] && [ "$KST_CLOCK" -lt 0105 ]; then
   exit 0
 fi
 
-# launchd의 보완 실행·재로그인으로 같은 전날 자료를 반복해서 읽지
-# 않습니다. 성공한 날짜만 기록하므로 실패한 날은 다음 실행에서 재시도됩니다.
-if [ "$SYNC_FORCE" != "1" ] && [ "$SYNC_DRY_RUN" != "1" ] \
-  && [ "${DAGYM_SYNC_MONTHLY_ONLY:-0}" != "1" ] && [ "${DAGYM_SYNC_DAILY_ONLY:-0}" != "1" ] \
-  && [ -f "$LAST_SUCCESS_FILE" ] && [ "$(tr -d '[:space:]' < "$LAST_SUCCESS_FILE")" = "$TARGET_DATE" ]; then
-  echo "다짐 자동수집 완료 확인: ${TARGET_DATE} 자료는 이미 반영되었습니다."
-  exit 0
-fi
-
+# 전날 실적 완료와 현재 월의 예약 갱신은 별개입니다. 실적은 재사용하되
+# PT 일정은 매 예약 실행마다 다시 읽어 당일 변경과 월초 신규 월을 반영합니다.
+# 명시적 날짜/월을 지정한 수동 과거 수집은 해당 범위만 다룹니다.
+SCHEDULE_MONTH="${DAGYM_MONTH:-${DAGYM_DATE:+${TARGET_DATE:0:7}}}"
+SCHEDULE_MONTH="${SCHEDULE_MONTH:-$(TZ=Asia/Seoul date +%Y-%m)}"
 export DAGYM_DATE="$TARGET_DATE"
-# The previous day may belong to the previous month (e.g. November 1).
-export DAGYM_MONTH="${DAGYM_MONTH:-${TARGET_DATE:0:7}}"
+export DAGYM_MONTH="${TARGET_DATE:0:7}"
 if [ -f "$ROOT_DIR/.env.local" ]; then
   set -a
   # shellcheck disable=SC1091
@@ -204,7 +199,13 @@ if ! DAGYM_CDP_URL="$CDP_URL" "$NODE_BIN" "$ROOT_DIR/scripts/dagym-session.mjs";
   fi
 fi
 if [ "${DAGYM_SYNC_DAILY_ONLY:-0}" != "1" ]; then
-  DAGYM_CDP_URL="$CDP_URL" "$NODE_BIN" "$ROOT_DIR/scripts/dagym-monthly-pt-sync.mjs" "$@" || MONTHLY_STATUS=1
+  # 지난달 마감일의 PT 원장은 완료 전까지 보존·재시도하고 현재 월도 갱신합니다.
+  if [ "$SCHEDULE_MONTH" != "${TARGET_DATE:0:7}" ] \
+    && [ "${DAGYM_SYNC_MONTHLY_ONLY:-0}" != "1" ] \
+    && { [ "$SYNC_FORCE" = "1" ] || [ "$SYNC_DRY_RUN" = "1" ] || [ "$(cat "$LAST_SUCCESS_FILE" 2>/dev/null || true)" != "$TARGET_DATE" ]; }; then
+    DAGYM_MONTH="${TARGET_DATE:0:7}" DAGYM_CDP_URL="$CDP_URL" "$NODE_BIN" "$ROOT_DIR/scripts/dagym-monthly-pt-sync.mjs" "$@" || MONTHLY_STATUS=1
+  fi
+  DAGYM_MONTH="$SCHEDULE_MONTH" DAGYM_CDP_URL="$CDP_URL" "$NODE_BIN" "$ROOT_DIR/scripts/dagym-monthly-pt-sync.mjs" "$@" || MONTHLY_STATUS=1
 fi
 # A PT-only failure must not stop validated daily operating data from saving.
 if [ "${DAGYM_SYNC_MONTHLY_ONLY:-0}" != "1" ]; then
@@ -217,11 +218,13 @@ if [ "$MONTHLY_STATUS" -ne 0 ]; then STATUS=1; fi
 
 if [ "$STATUS" -eq 0 ] && [ "$SYNC_DRY_RUN" != "1" ] \
   && [ "${DAGYM_SYNC_MONTHLY_ONLY:-0}" != "1" ] && [ "${DAGYM_SYNC_DAILY_ONLY:-0}" != "1" ]; then
-  "$NODE_BIN" "$ROOT_DIR/scripts/dagym-sync-health.mjs" "$TARGET_DATE" || exit 1
+  "$NODE_BIN" "$ROOT_DIR/scripts/dagym-sync-health.mjs" "$TARGET_DATE" "$SCHEDULE_MONTH" || exit 1
   printf '%s\n' "$TARGET_DATE" > "$LAST_SUCCESS_FILE.tmp"
   mv "$LAST_SUCCESS_FILE.tmp" "$LAST_SUCCESS_FILE"
-  echo "다짐 자동수집 완료: ${TARGET_DATE} 일일 운영자료와 ${TARGET_DATE:0:7} PT 일정을 반영했습니다."
+  echo "다짐 자동수집 완료: ${TARGET_DATE} 일일 운영자료와 ${TARGET_DATE:0:7} 마감 PT 및 ${SCHEDULE_MONTH} 일정을 반영했습니다."
+elif [ "$STATUS" -eq 0 ]; then
+  echo "다짐 선택 수집 완료: 실적 ${TARGET_DATE}, PT ${SCHEDULE_MONTH} (dry-run=${SYNC_DRY_RUN})."
 else
-  echo "다짐 자동수집 미완료: ${TARGET_DATE} 자료는 다음 실행에서 다시 시도합니다." >&2
+  echo "다짐 자동수집 미완료: 실적 ${TARGET_DATE}, PT ${SCHEDULE_MONTH} 자료는 다음 실행에서 다시 시도합니다." >&2
 fi
 exit "$STATUS"
