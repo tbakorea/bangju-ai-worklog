@@ -729,7 +729,7 @@ check(
     && js.includes("button.hidden = isGeneralWorklog && isHistoricalWorklogDate();")
     && (js.match(/const aiEnabled = !isHistoricalWorklogDate\(dateKey\);/g) || []).length >= 2
     && js.includes('model.aiEnabled ? `<div class="worklog-report-ai-coaching">')
-    && js.includes('${model.aiEnabled ? `<div>')
+    && js.includes('${model.aiEnabled ? `<section class="fitness-paper-footer-grid coaching">')
     && js.includes("if (!model?.aiEnabled || !model?.aiKey || !model?.aiContext) return null;"),
   "past dates must not show section coaching, render report coaching, or call the AI endpoint"
 );

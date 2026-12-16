@@ -15425,6 +15425,19 @@ body.physical-phone-device #view-fitness-log .fitness-log-schedule-panel .fitnes
   font-weight: 760;
 }
 
+
+#fitnessReportMenuButton,#worklogReportMenuButton {
+  color:#fff!important;background:linear-gradient(125deg,#1559d4,#3534ac)!important;
+  border:1px solid #254db0!important;box-shadow:0 4px 10px #1e40af38;
+  font-weight:850;min-height:44px;border-radius:12px;letter-spacing:-.02em;
+}
+#fitnessReportMenuButton:focus-visible,#worklogReportMenuButton:focus-visible {
+  outline:3px solid #e69723;outline-offset:3px;
+}
+#fitnessReportMenuButton:active,#worklogReportMenuButton:active {filter:brightness(.84)}
+.fitness-sheet-frame {position:relative;margin:0 auto 16px;overflow:hidden;background:#fffefa;box-shadow:0 3px 10px #0c302520;flex:none}
+#fitnessReportPreview .fitness-sheet-frame .fitness-report-page {transform:none!important}
+.report-archive-paper-wrap .fitness-appendix {display:none}
 .center-playbook {box-sizing:border-box;width:min(100%,210mm);min-height:297mm;margin:14px auto 0;padding:32px;background:#fffefa;color:#143d32;font:500 14px/1.55 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
 .center-playbook header {padding:22px 24px;background:#103e32;color:white;border-radius:12px}
 .center-playbook h2 {font-size:30px;margin:3px 0 6px;letter-spacing:-1px;color:white}

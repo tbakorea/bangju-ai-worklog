@@ -29214,22 +29214,22 @@ function renderFitnessReportOperatingBriefHtml(model = {}) {
   if (model.isCenter || !model.operatingBrief) return "";
   const brief = model.operatingBrief;
   const missionRows = brief.missions.slice(0, 3);
+  const activity = [
+    ["주요 업무", model.topTasks.filter(Boolean).length, "오늘 기록"],
+    ["시간별 업무", model.schedule.filter(entry => entry.text).length, "내용을 적은 일정"],
+    ["고객 응대", model.totals.customerTotal, "상담·연락 등"],
+    ["계약", model.totals.contractTotal, "신규·갱신 등"],
+  ];
   return `
     <section class="fitness-paper-operating-brief" data-report-operating-brief>
       <header>
-        <div><small>PREVIOUS DAY → TODAY</small><h3>${escapeHtml(brief.title || "전일 운영 · 오늘의 실행")}</h3></div>
-        <span>${escapeHtml(formatShortDate(brief.sourceDateKey))} · ${escapeHtml(brief.qualityLabel)}</span>
+        <div><small>DAILY LOG</small><h3>오늘의 업무 기록</h3></div>
+        <span>당일 기준</span>
         ${brief.canOpenMissions ? `<button type="button" class="fitness-paper-live-action" data-fitness-report-guidance-open>${escapeHtml(brief.actionLabel)}</button>` : ""}
       </header>
       <div class="fitness-paper-brief-kpis">
-        ${brief.kpis.map((item) => `
-          <div class="tone-${escapeAttr(item.tone)}"><span>${escapeHtml(item.label)}</span><strong>${escapeHtml(item.value)}</strong><small>${escapeHtml(item.meta)}</small></div>
-        `).join("")}
+        ${activity.map(([label, count, meta]) => `<div><span>${label}</span><strong>${numberValue(count)}건</strong><small>${meta}</small></div>`).join("")}
       </div>
-      ${brief.feedback ? `<div class="fitness-paper-brief-feedback" style="padding:8px 10px;line-height:1.45;overflow-wrap:anywhere;border-top:1px solid #b7cbbb">
-        <p style="margin:0"><b>좋은 흐름</b> · ${escapeHtml(brief.feedback.message)}</p>
-        <p style="margin:4px 0 0"><b>오늘 한 걸음</b> · ${escapeHtml(brief.feedback.action)}</p>
-      </div>` : ""}
       <div class="fitness-paper-mission-audit">
         <div class="fitness-paper-mission-summary">
           <b>오늘 실행</b><span>배정 ${brief.statusCounts.assigned} · 진행 ${brief.statusCounts.progress} · 결과 ${brief.statusCounts.finished}</span>
@@ -29240,7 +29240,7 @@ function renderFitnessReportOperatingBriefHtml(model = {}) {
             <span><b>${escapeHtml(item.title)}</b><small>${escapeHtml(item.resultNote || `${item.assignee} · 결과 대기`)}</small></span>
             <em>${escapeHtml(item.statusLabel)}</em>
           </p>
-        `).join("") : `<p class="is-empty"><span><b>오늘 한 걸음부터</b><small>위의 실행 제안 중 가능한 한 가지를 선택해보세요.</small></span><em>자율 실행</em></p>`}
+        `).join("") : `<p class="is-empty"><span><b>추가 배정 없음</b><small>다음 근무자가 알아야 할 사항은 인수인계에 남겨주세요.</small></span><em>자율 실행</em></p>`}
       </div>
       <footer>개인정보 비표시 · 집계와 처리 이력만 보고서에 보존</footer>
     </section>
@@ -29337,21 +29337,61 @@ function renderCenterPlaybook(model) {
     <div class="cp-grid">${tiles.map(([k,v])=>`<div>${k}<strong>${v}</strong></div>`).join("")}</div>
     <small>방문은 일별 합계 · 중복 방문 포함　/　${brief?.days??"—"}/14일 확인　/　${brief?.refreshError?"재조회 실패 · 이전 결과":brief?.status==="complete"?"마감 확인":brief?.status==="partial"?"일부 수집":"마감 확인 전"} · — 미확인</small>
     ${note?`<p>${escapeHtml(note)}</p>`:""}
+    ${management && !isCenter ? `<div class="cp-grid">${operatingBrief.kpis.filter(item=>!item.label.includes("회원 추이")).map(item=>`<div>${escapeHtml(item.label)}<strong>${escapeHtml(item.value)}</strong></div>`).join("")}</div>` : ""}
     <h3>02　센터 전체 PT 시간표　·　${dateKey}</h3>
     <div class="cp-times">${slots.map(s=>`<div><b>${s.time}</b>　${s.total}건${s.free?" · 무료 "+s.free:""}</div>`).join("")}</div>
     <small>${slots.length?"예정·출석·노쇼 포함 · 취소·연기 제외　/　동기화 "+(brief.asOf||"시각 미확인"):"일정 미확인 · 예약이 없거나 연동 대기 중입니다. 다짐 원본을 확인하세요."}</small>
     <h3>03　${escapeHtml(isCenter?"센터장":model.writer)}의 실행 포인트</h3>
     <aside>${escapeHtml(focus)}${operatingBrief.missions?.find(m=>["assigned","in_progress"].includes(m.status)) ? "<br/>우선 미션 · "+escapeHtml(operatingBrief.missions.find(m=>["assigned","in_progress"].includes(m.status)).title) : ""}</aside>
+      ${operatingBrief.feedback ? `<div class="fitness-paper-brief-feedback" style="padding:8px 10px;line-height:1.45;overflow-wrap:anywhere;border-top:1px solid #b7cbbb">
+        <p style="margin:0"><b>좋은 흐름</b> · ${escapeHtml(operatingBrief.feedback.message)}</p>
+        <p style="margin:4px 0 0"><b>오늘 한 걸음</b> · ${escapeHtml(operatingBrief.feedback.action)}</p>
+      </div>` : ""}
     <h3>04　회원 관리　·　오늘의 연습은 ${title}</h3>
     ${plans.map(([k,v],i)=>`<p class="cp-step"><b>${i===index?"● ":""}${k}</b><span>${v}</span></p>`).join("")}
     <aside><b>문자 예시　/　${title}</b><br/>안녕하세요, 비욘드피트니스입니다. ${message}</aside>
     <small>예시 전용 · 자동 발송 없음. 수신 동의·거절·최근 연락 이력 확인 후 승인된 문구만 사용하세요.</small>
+    <div class="report-extra">
+      ${model.isCenter ? `
+        <section class="fitness-paper-command" aria-label="센터장 데일리 브리핑">
+          <header>
+            <div><small>CENTER MANAGER BRIEF</small><h3>센터장 데일리 브리핑</h3></div>
+            <strong class="is-${escapeHtml(model.centerCommand.readinessLabel)}"><span>운영 준비도</span>${escapeHtml(model.centerCommand.readiness)}<small>% · ${escapeHtml(model.centerCommand.readinessLabel)}</small></strong>
+          </header>
+          <div class="fitness-paper-command-kpis">
+            ${model.centerCommand.kpis.map((item) => `<div><span>${escapeHtml(item.label)}</span><strong>${escapeHtml(item.value)}</strong><small>${escapeHtml(item.note)}</small></div>`).join("")}
+          </div>
+          <div class="fitness-paper-command-actions">
+            ${model.centerCommand.actions.map((item) => `<p class="is-${escapeHtml(item.tone)}"><b>${escapeHtml(item.label)}</b><span>${escapeHtml(item.text)}</span></p>`).join("")}
+          </div>
+        </section>
+      ` : ""}
+      ${model.aiEnabled ? `<section class="fitness-paper-footer-grid coaching">
+        <div>
+          <h3>${model.operatingFeedback ? "역할별 운영 피드백" : "운영 매뉴얼·실무 팁"}${model.aiCoaching && (!model.operatingFeedback || getFitnessRoleAiTip(model)) ? " · AI 맞춤" : ""}</h3>
+          ${getFitnessReportCoachingRows(model).map(([title, text]) => `<p><b>${escapeHtml(title)}</b><span>${escapeHtml(text)}</span></p>`).join("")}
+        </div>
+      </section>` : ""}
+      ${revenueReportHtml(model)}
+      ${renderFitnessDagymReportHtml(model)}
+
+      ${renderFitnessSnsReportHtml(model)}
+
+      ${renderPtScheduleReminderHtml(model)}
+      ${renderPtComparisonHtml(model)}
+
+    </div>
     <footer>마감 기록　　응답 → 예약 → 방문 → 결제　 /　 보류 사유 · 담당자 · 다음 확인일</footer>
   </article>`;
 }
 
 function renderFitnessReportTemplate(model = buildFitnessReportModel()) {
-  return renderFitnessJournal(model) + renderCenterPlaybook(model);
+  return renderFitnessJournal(model) + renderCenterPlaybook(model) + `<template class="appendix-template">
+    <article class="fitness-report-page fitness-appendix">
+      <header class="detail-head"><small>BEYOND FITNESS　/　03</small><h2>운영 상세 기록</h2>
+      <b>${escapeHtml(model.dateLabel)}　·　${escapeHtml(model.isCenter ? "센터 전체" : model.writer)}</b></header>
+      <div class="report-extra"></div>
+    </article></template>`;
 }
 
 function renderFitnessJournal(model) {
@@ -29398,6 +29438,7 @@ function renderFitnessJournal(model) {
   `).join("");
   return `
     <article class="fitness-report-page ${model.isCenter ? "is-center-report" : "is-personal-report"}">
+      <div class="page-band"><span>BEYOND FITNESS　/　01</span><b>업무일지</b></div>
       <header class="fitness-paper-top">
         <div>
           <strong>${escapeHtml(model.title)}</strong>
@@ -29428,20 +29469,7 @@ function renderFitnessJournal(model) {
         ${model.attendanceWarnings.length ? `<aside class="fitness-paper-warning-banner" role="alert"><b>출퇴근 기록 보완</b><span>${escapeHtml(model.attendanceWarnings.map((item) => item.message).join(" · "))}</span><em>업무일지는 근무일 종료 후 48시간까지 본인이 수정할 수 있습니다.</em></aside>` : ""}
       ` : ""}
 
-      ${model.isCenter ? `
-        <section class="fitness-paper-command" aria-label="센터장 데일리 브리핑">
-          <header>
-            <div><small>CENTER MANAGER BRIEF</small><h3>센터장 데일리 브리핑</h3></div>
-            <strong class="is-${escapeHtml(model.centerCommand.readinessLabel)}"><span>운영 준비도</span>${escapeHtml(model.centerCommand.readiness)}<small>% · ${escapeHtml(model.centerCommand.readinessLabel)}</small></strong>
-          </header>
-          <div class="fitness-paper-command-kpis">
-            ${model.centerCommand.kpis.map((item) => `<div><span>${escapeHtml(item.label)}</span><strong>${escapeHtml(item.value)}</strong><small>${escapeHtml(item.note)}</small></div>`).join("")}
-          </div>
-          <div class="fitness-paper-command-actions">
-            ${model.centerCommand.actions.map((item) => `<p class="is-${escapeHtml(item.tone)}"><b>${escapeHtml(item.label)}</b><span>${escapeHtml(item.text)}</span></p>`).join("")}
-          </div>
-        </section>
-      ` : `
+      ${!model.isCenter ? `
         <section class="fitness-paper-summary">
           <div class="fitness-paper-tasks">
             <h3>금일 주요업무</h3>
@@ -29452,7 +29480,7 @@ function renderFitnessJournal(model) {
             ${tomorrowRows}
           </div>
         </section>
-      `}
+      ` : ""}
 
       ${model.isCenter ? `
         <div class="fitness-paper-center-ledgers" aria-label="센터운영 수기원장 연계표">
@@ -29502,22 +29530,10 @@ function renderFitnessJournal(model) {
         </table>
       </section>` : ""}
 
-      ${revenueReportHtml(model)}
-      ${renderFitnessDagymReportHtml(model)}
-
-      ${renderFitnessSnsReportHtml(model)}
-
-      ${renderPtScheduleReminderHtml(model)}
-      ${renderPtComparisonHtml(model)}
-
-      <section class="fitness-paper-footer-grid">
+      <section class="fitness-paper-footer-grid handover">
         <div>
           ${getFitnessReportIssueRowsHtml(model)}
         </div>
-        ${model.aiEnabled ? `<div>
-          <h3>${model.operatingFeedback ? "역할별 운영 피드백" : "운영 매뉴얼·실무 팁"}${model.aiCoaching && (!model.operatingFeedback || getFitnessRoleAiTip(model)) ? " · AI 맞춤" : ""}</h3>
-          ${getFitnessReportCoachingRows(model).map(([title, text]) => `<p><b>${escapeHtml(title)}</b><span>${escapeHtml(text)}</span></p>`).join("")}
-        </div>` : ""}
       </section>
     </article>
   `;
@@ -29525,14 +29541,16 @@ function renderFitnessJournal(model) {
 
 function getFitnessReportScheduleRows(schedule = []) {
   const baseTimes = ["06:00", "07:00", "08:00", "09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00", "19:00", "20:00", "21:00", "22:00", "23:00", "00:00"];
-  const filled = new Map((schedule || []).filter((entry) => entry.time).map((entry) => [entry.time, entry.text || ""]));
-  const rows = baseTimes.map((time) => ({ time: formatReportTime(time), text: filled.get(time) || "" }));
-  const extraFilled = (schedule || []).filter((entry) => entry.text && !baseTimes.includes(entry.time));
-  extraFilled.slice(0, 3).forEach((entry, index) => {
-    const target = rows[rows.length - 3 + index];
-    if (target && !target.text) target.text = `${formatReportTime(entry.time)} ${entry.text}`;
-  });
-  return rows;
+  const filled = new Map(baseTimes.map(t => [t, []]));
+  for (const entry of schedule || []) {
+    if (!entry.text) continue;
+    const time = entry.time || "시간 미지정";
+    if (!filled.has(time)) filled.set(time, []);
+    filled.get(time).push(entry.text);
+  }
+  const order = t => t === "00:00" ? 1440 : (/^\d{1,2}:\d{2}$/.test(t) ? timeToMinutes(t) : 1441);
+  return [...filled].sort(([a],[b]) => order(a) - order(b))
+    .map(([time, entries]) => ({time: formatReportTime(time), text: entries.join(" · ")}));
 }
 
 function setFitnessReportAiStatus(stateName = "ready") {
@@ -29676,21 +29694,31 @@ function updateFitnessReportConfirmButton(model = buildFitnessReportModel()) {
 
 function fitFitnessReportPreview() {
   const preview = document.getElementById("fitnessReportPreview");
-  const page = preview?.querySelector(".fitness-report-page");
-  if (!preview || !page) return;
-  preview.style.removeProperty("--fitness-report-scale");
-  preview.style.removeProperty("height");
-  preview.scrollLeft = 0;
-  if (!window.matchMedia("(max-width: 760px)").matches) return;
-  const pageWidth = 720;
-  const previewStyle = window.getComputedStyle(preview);
-  const horizontalPadding = Number.parseFloat(previewStyle.paddingLeft || "0") + Number.parseFloat(previewStyle.paddingRight || "0");
-  const availableWidth = Math.max(1, preview.clientWidth - horizontalPadding);
-  const scale = Math.min(1, Math.max(0.3, availableWidth / pageWidth));
-  preview.style.setProperty("--fitness-report-scale", String(scale));
-  const second = preview.querySelector(".center-playbook");
-  if (second) second.style.setProperty("--cp-offset", (page.offsetHeight * (scale - 1) + 12) + "px");
-  preview.style.height = `${Math.ceil((page.offsetHeight + (second?.offsetHeight || 0)) * scale) + 28}px`;
+  if (!preview?.querySelector(".fitness-report-page") || !preview.clientWidth) return;
+  if (!preview.querySelector(".fitness-sheet-frame")) {
+    const style = document.createElement("style");
+    style.textContent = "#fitnessReportPreview {" + getFitnessSheetCss() +
+      " .fitness-paper-live-action{display:inline-block!important} }";
+    preview.prepend(style);
+    const pages = layoutFitnessSheets(preview);
+    for (const page of pages) {
+      const frame = document.createElement("div");
+      frame.className = "fitness-sheet-frame";
+      const content = document.createElement("div");
+      page.replaceWith(frame);
+      frame.append(content);
+      content.append(page);
+    }
+  }
+  const cs = getComputedStyle(preview);
+  const width = Math.min(794, preview.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
+  for (const frame of preview.querySelectorAll(".fitness-sheet-frame")) {
+    const content = frame.firstElementChild;
+    const scale = fitnessSheetScale(content.firstElementChild) * width / 1240;
+    frame.style.width = width + "px";
+    frame.style.height = Math.ceil(width * 1754 / 1240) + "px";
+    content.style.cssText = `width:1240px;transform-origin:0 0;transform:scale(${scale});margin-left:${(width - content.firstElementChild.scrollWidth * scale) / 2}px`;
+  }
 }
 
 function closeFitnessReportSheet() {
@@ -30320,25 +30348,120 @@ async function renderFitnessReportCanvas(model = buildFitnessReportModel()) {
   return composeFitnessPages(current);
 }
 
-async function composeFitnessPages(model) {
-  const width = 1240, height = Math.round(width * 297 / 210);
-  const css = getFitnessReportExportCss(height) + `
-.center-playbook {box-sizing:border-box;width:min(100%,210mm);min-height:297mm;margin:14px auto 0;padding:32px;background:#fffefa;color:#143d32;font:500 14px/1.55 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
-.center-playbook header {padding:22px 24px;background:#103e32;color:white;border-radius:12px}
-.center-playbook h2 {font-size:30px;margin:3px 0 6px;letter-spacing:-1px;color:white}
-.center-playbook h3 {font-size:16px;margin:22px 0 9px;border-bottom:1px solid #b9cfc4;padding-bottom:6px}
-.center-playbook small {display:block;font-size:12px;opacity:.86;margin:7px 0}
-.cp-grid,.cp-times {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
-.cp-grid div,.cp-times div {padding:10px;background:#eef4ec;border-radius:6px;font-size:12px}
-.cp-grid strong {display:block;font-size:18px;letter-spacing:-.6px}
-.cp-times div {padding:6px 9px;background:#f5f3ec}
-.center-playbook aside {background:#e9f4ee;border-left:4px solid #237759;padding:13px 15px;margin:12px 0}
-.center-playbook .cp-step {display:grid;grid-template-columns:146px 1fr;gap:8px;margin:9px 0}
-.center-playbook footer {margin-top:20px;font-size:13px;padding:12px;background:#143d32;color:white;text-align:center}
-
-    .fitness-report-page,.center-playbook {height:auto!important;min-height:0!important;overflow:visible!important;margin:0!important}
-    .center-playbook {width:794px!important;}
+function getFitnessSheetCss() {
+  return getFitnessReportExportCss(1754) + `
+  .fitness-report-page,.center-playbook {
+    width:1240px!important;height:auto!important;min-height:0!important;overflow:visible!important;
+    margin:0!important;transform:none!important;word-break:keep-all;overflow-wrap:anywhere;
+    font:500 20px/1.44 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif;
+    color:#143d32;background:#fffefa;padding:48px;box-sizing:border-box;
+  }
+  .fitness-report-page .fitness-paper-schedule td,
+  .fitness-report-page .fitness-paper-footer-grid p span,
+  .fitness-report-page .fitness-paper-tasks p span,
+  .fitness-report-page .fitness-paper-center-ops-table td {
+    white-space:normal!important;overflow:visible!important;overflow-wrap:anywhere;text-overflow:clip;
+  }
+  .fitness-report-page .fitness-paper-schedule td {height:39px;font-size:19px;line-height:1.3}
+  .fitness-report-page .fitness-paper-schedule tr:nth-child(even) {background:#f2f6f1}
+  .fitness-paper-footer-grid:has(>div:only-child) {grid-template-columns:1fr;display:grid}
+  .fitness-report-page .fitness-paper-footer-grid.handover p {grid-template-columns:50px 1fr}
+  .fitness-paper-footer-grid.coaching p {grid-template-columns:185px 1fr}
+  .fitness-paper-footer-grid.coaching p span {font-size:20px}
+  .fitness-paper-mission-audit p span small,.fitness-paper-mission-audit p span b {white-space:normal;overflow-wrap:anywhere}
+  .fitness-paper-mission-audit > p.is-empty {grid-template-columns:1fr auto}
+  .fitness-paper-mission-audit > p > span :is(small,b),.fitness-paper-mission-summary,.fitness-paper-brief-kpis :is(span,small) {font-size:16px;line-height:1.35;white-space:normal}
+  .fitness-paper-brief-kpis strong {font-size:23px}
+  .fitness-paper-mission-summary {grid-template-columns:120px 1fr}
+  .fitness-paper-operating-brief > footer {font-size:14px}
+  .fitness-report-page.compact-log .fitness-paper-schedule td {height:32px;font-size:18px;padding:4px 8px}
+  .fitness-report-page .fitness-paper-center-ops-table :is(th,td) {font-size:17px!important;padding:10px 4px!important;line-height:1.24!important}
+  .fitness-report-page .fitness-paper-center-ops-table .fitness-paper-group-row th {font-size:19px!important}
+  .fitness-report-page.is-center-report .handover p {min-height:57px}
+  .fitness-appendix .fitness-paper-summary:has(>div:only-child) {grid-template-columns:1fr}
+  .page-band {display:flex;align-items:center;justify-content:space-between;color:#166049;font-size:18px;font-weight:750;letter-spacing:1px;margin-bottom:20px;border-bottom:2px solid #accabb;padding-bottom:10px}
+  .page-band b {font-size:21px;letter-spacing:0}
+  .center-playbook > header,.detail-head {padding:25px 32px;background:#103e32;color:#fff;border-radius:15px}
+  .center-playbook > header h2,.detail-head h2 {font-size:40px;margin:4px 0;letter-spacing:-1px;color:white}
+  .center-playbook > h3 {font-size:25px;margin:26px 0 12px;border-bottom:2px solid #c2d7cc;padding-bottom:9px;color:#103e32}
+  .center-playbook > small,.center-playbook > header small {display:block;font-size:18px;opacity:.9;margin:8px 0}
+  .center-playbook > header small {color:#b4e6c9;letter-spacing:2px}
+  .cp-grid,.cp-times {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+  .cp-grid div,.cp-times div {padding:16px;background:#e9f3ea;border-radius:9px;font-size:19px}
+  .cp-grid strong {display:block;font-size:29px;letter-spacing:-.6px;margin-top:4px}
+  .cp-times div {padding:9px 13px;background:#f4f1ea;font-variant-numeric:tabular-nums}
+  .center-playbook > aside {background:#e9f4ee;border-left:6px solid #237759;padding:18px 22px;margin:14px 0}
+  .center-playbook > aside:last-of-type {background:#fff1d5;border-color:#cc8a24}
+  .center-playbook .cp-step {display:grid;grid-template-columns:208px 1fr;gap:10px;margin:12px 0}
+  .center-playbook > footer {margin-top:22px;font-size:19px;padding:17px;background:#143d32;color:white;text-align:center}
+  .report-extra {margin-top:20px}
+  .report-extra .revenue-report-summary :is(th,td,div) {font-size:18px!important}
+  .report-extra .revenue-report-summary > div {grid-template-columns:110px 1fr!important}
+  .report-extra .revenue-report-summary h3 {font-size:24px!important}
+  .report-extra .fitness-paper-command-kpis :is(strong,small) {white-space:normal;overflow:visible}
+  .report-extra > section {margin-top:18px}
+  .report-extra .fitness-paper-sns-review :is(p,span) {white-space:normal;overflow-wrap:anywhere}
   `;
+}
+
+// Measure the same sections at print width for both the preview and the exported document.
+function layoutFitnessSheets(container) {
+  const journal = container.querySelector(".fitness-report-page");
+  const brief = container.querySelector(".center-playbook");
+  const template = container.querySelector(".appendix-template");
+  const appendix = template.content.firstElementChild;
+  template.replaceWith(appendix);
+  const extra = appendix.querySelector(".report-extra");
+  const body = brief.querySelector(".report-extra");
+  const limit = 1754;
+  // Keep the original numbering if a long task list needs to continue on page three.
+  const tasks = journal.querySelector(".fitness-paper-tasks")?.parentElement;
+  if (tasks && journal.scrollHeight > 1920 && [...tasks.children].some(column => column.querySelectorAll("p").length > 6)) {
+    const continuation = tasks.cloneNode(false);
+    for (const column of tasks.children) {
+      const detail = column.cloneNode(false);
+      const heading = column.querySelector("h3").cloneNode(true);
+      heading.textContent += " · 계속";
+      detail.append(heading, ...[...column.querySelectorAll("p")].slice(5));
+      if (detail.children.length > 1) continuation.append(detail);
+    }
+    extra.prepend(continuation);
+  }
+  const rows = journal.querySelector(".fitness-paper-schedule tbody");
+  if (rows && journal.scrollHeight > limit) {
+    // Compact unfilled rows before dropping them. Preserve the full recorded timeline.
+    journal.classList.add("compact-log");
+    for (const row of [...rows.rows].reverse()) {
+      if (journal.scrollHeight <= limit) break;
+      if (!row.cells[1].textContent.trim()) row.remove();
+    }
+    if (journal.scrollHeight > 1920 && rows.rows.length > 1) {
+      const continuation = rows.closest("section").cloneNode(true);
+      continuation.querySelector("h3").textContent = "시간별 세부업무 · 계속";
+      const rest = continuation.querySelector("tbody");
+      rest.replaceChildren();
+      while (journal.scrollHeight > limit && rows.rows.length > 1) rest.prepend(rows.lastElementChild);
+      extra.prepend(continuation);
+    }
+  }
+  if (journal.scrollHeight > 1920) {
+    const ledger = journal.querySelector(".fitness-paper-contract-customer-table");
+    if (ledger) extra.prepend(ledger);
+  }
+  // Keep whole tables and coaching cards together, even for variable-length notes.
+  while (brief.scrollHeight > 1880 && body.lastElementChild) extra.prepend(body.lastElementChild);
+  if (!extra.children.length) appendix.remove();
+  else journal.querySelector(".page-band b").textContent = "업무일지　·　상세 기록 3쪽";
+  return [journal, brief, ...(appendix.parentNode ? [appendix] : [])];
+}
+
+function fitnessSheetScale(page) {
+  return Math.min(1240 / page.scrollWidth, 1750 / page.scrollHeight);
+}
+
+async function composeFitnessPages(model) {
+  const width = 1240, height = 1754;
+  const css = getFitnessSheetCss();
   const host = document.createElement("div");
   host.style.cssText = "position:fixed;top:0;left:-20000px;visibility:hidden;width:1240px";
   const root = host.attachShadow({mode:"open"});
@@ -30346,12 +30469,12 @@ async function composeFitnessPages(model) {
   document.body.append(host);
   try {
     await document.fonts.ready;
-    const pages = [...root.querySelectorAll("article.fitness-report-page,article.center-playbook")].map(page=>{
-      const scale = Math.min(width / page.scrollWidth, (height - 4) / page.scrollHeight);
+    const pages = layoutFitnessSheets(root).map(page => {
+      const scale = fitnessSheetScale(page);
       const x = (width - page.scrollWidth * scale) / 2;
       return `<div style="position:relative;overflow:hidden;width:${width}px;height:${height}px"><div style="position:absolute;left:${x}px;top:0;transform-origin:0 0;transform:scale(${scale})">${page.outerHTML}</div></div>`;
     });
-    return renderReportMarkupCanvas(pages.join(""), css, width, height * 2);
+    return renderReportMarkupCanvas(pages.join(""), css, width, height * pages.length);
   } finally { host.remove(); }
 }
 

@@ -25,6 +25,31 @@ const server = spawn('/usr/bin/python3', ['-m','http.server','8823'], {cwd:requi
     }});
   `));
   const files=await page.evaluate(()=>window.eval(`(async()=>{
+    for(const id of ['fitnessReportMenuButton','worklogReportMenuButton']){
+      const style=getComputedStyle(document.getElementById(id));
+      if(!style.backgroundImage.includes('gradient')||style.color!=='rgb(255, 255, 255)')throw Error(id+' missing contrast');
+    }
+    const basic=buildFitnessReportModel();
+    const rows=getFitnessReportScheduleRows([{time:'09:30',text:'분 단위'},{time:'09:30',text:'동시 일정'},{time:'23:00',text:'마감 완료'}]);
+    if(!rows.some(r=>r.text==='분 단위 · 동시 일정')||!rows.some(r=>r.text==='마감 완료'))throw Error('schedule entries missing');
+    for(const sample of [basic,buildFitnessReportModel({isCenter:true}),{...basic,topTasks:Array.from({length:18},(_,i)=>'주요업무'+i+'건')},{...basic,schedule:Array.from({length:45},(_,i)=>({time:String(Math.floor(i/3)+6).padStart(2,'0')+':'+['00','20','40'][i%3],text:'기록번호'+i+'번'}))}]){
+      const preview=document.getElementById('fitnessReportPreview');
+      const sheet=document.getElementById('fitnessReportSheet');
+      sheet.hidden=false;sheet.classList.add('is-open');
+      preview.innerHTML=renderFitnessReportTemplate(sample);
+      fitFitnessReportPreview();
+      const frames=[...preview.querySelectorAll('.fitness-sheet-frame')];
+      const c=await composeFitnessPages(sample);
+      const count=splitReportCanvasIntoA4Pages(c).length;
+      if(count!==frames.length||count<2||count>3||!frames[1].querySelector('.center-playbook')||frames[0].querySelector('.fitness-paper-command,.revenue-report-summary,.coaching'))throw Error('page order '+count+'/'+frames.length+' center='+sample.isCenter);
+      for(const frame of frames){
+        const box=frame.getBoundingClientRect(),paper=frame.querySelector('article').getBoundingClientRect();
+        if(Math.abs(box.height-box.width*297/210)>2||paper.bottom>box.bottom+2||paper.right>box.right+2)throw Error('preview overflow '+JSON.stringify([box,paper]));
+      }
+      if(sample.topTasks.length===18 && (count!==3 || sample.topTasks.some(t=>!preview.textContent.includes(t))))throw Error('task continuation missing');
+      if(sample.schedule.length===45 && (count!==3 || sample.schedule.some(r=>!preview.textContent.includes(r.text))))throw Error('overflow records missing');
+      sheet.hidden=true;sheet.classList.remove('is-open');
+    }
     const out=[];
     for(const render of [renderWorklogReportCanvas,renderFitnessReportCanvas]) {
       const c=await render();
