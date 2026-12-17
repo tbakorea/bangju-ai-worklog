@@ -135,11 +135,13 @@ module.exports = async function handler(request, response) {
     return;
   }
 
+  if (request.query?.bridge === "verify") return require("./_lib/workbase").bridge(request,response);
   const user = await verifySupabaseUser(request).catch(() => null);
   if (!user?.id) {
     response.status(401).json({ ok: false, error: "로그인이 필요합니다." });
     return;
   }
+  if (request.query?.bridge === "workbase") return require("./_lib/workbase").bridge(request,response,user,SUPABASE_URL,SUPABASE_ANON_KEY);
   const allowed = await verifyOperationsInsightAccess(request, user).catch(() => false);
   if (!allowed) {
     response.status(403).json({ ok: false, error: "운영 인사이트 분석실은 대표·관제 권한 사용자만 사용할 수 있습니다." });

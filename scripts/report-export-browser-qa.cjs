@@ -24,6 +24,27 @@ const server = spawn('/usr/bin/python3', ['-m','http.server','8823'], {cwd:requi
       window.shares.push({name:data.files[0].name,size:data.files[0].size,type:data.files[0].type});
     }});
   `));
+  await page.route("**/api/operations-insight?bridge=workbase",r=>r.fulfill({json:{
+    date:new Date(Date.now()+32400000).toISOString().slice(0,10),time:"10:00",total:20,occupied:15,renew:2,expired:0,conflicts:0,unmatched:0
+  }}));
+  await page.evaluate(()=>window.eval(`(async()=>{
+    const prior=state.selectedDateKey;
+    state.selectedDateKey=new Date(Date.now()+32400000).toISOString().slice(0,10);
+    authState.session={access_token:"qa"};
+    renderWorklogTaskBoard(getSelectedLog());
+    const key=workbaseViewKey(getSelectedEmployee(),getActiveDateKey());
+    if(!key)throw Error("missing live key");
+    await workbaseLive.load(key,"qa");
+    const model=buildWorklogDailyReportModel();
+    if(!document.getElementById("worklogTaskBoard").textContent.includes("75.0%")||
+       !renderWorklogDailyReportTemplate(model).includes("75.0%"))throw Error("missing live metrics");
+    if(JSON.stringify(model.aiContext).includes("75.0%"))throw Error("AI disclosure");
+    if(workbaseViewKey({org:"방주",name:"김경희"},getActiveDateKey()))throw Error("scope");
+    authState.session=null;
+    if(renderWorklogDailyReportTemplate(buildWorklogDailyReportModel()).includes("75.0%"))throw Error("logout");
+    state.selectedDateKey=prior;
+    workbaseLive.clear();
+  })()`));
   const files=await page.evaluate(()=>window.eval(`(async()=>{
     for(const id of ['fitnessReportMenuButton','worklogReportMenuButton']){
       const style=getComputedStyle(document.getElementById(id));

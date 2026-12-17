@@ -12736,6 +12736,12 @@ async function signOutWithSupabase() {
 }
 
 async function applySession(session) {
+  if (!session || authState.user?.id !== session.user?.id) {
+    workbaseLive?.clear();
+    document.querySelectorAll("[data-workbase-live]").forEach(node => node.remove());
+    const preview = document.getElementById("worklogReportPreview");
+    if (preview?.querySelector('[data-field-note="office"],[data-field-note="storage"]')) preview.replaceChildren();
+  }
   const previousUserId = String(authState.user?.id || "");
   const nextUserId = String(session?.user?.id || "");
   if (previousUserId && previousUserId !== nextUserId) {
@@ -19027,10 +19033,71 @@ function renderInlineWorklogDirectivePanel(log = getSelectedLog()) {
   return panel;
 }
 
+const workbaseLive = window.WorkbaseLive?.create(async token => {
+  const response = await fetch("/api/operations-insight?bridge=workbase", {
+    method:"POST", headers:{Authorization:"Bearer "+token}, cache:"no-store",
+    signal:AbortSignal.timeout(16000)
+  });
+  if (!response.ok) throw Error("workbase");
+  return response.json();
+});
+
+function workbaseViewKey(employee, date) {
+  const email = authState.user?.email?.trim().toLowerCase();
+  if (!workbaseLive || !authState.user?.id || !authState.session?.access_token ||
+      date !== new Date(Date.now()+32400000).toISOString().slice(0,10) ||
+      window.DeskBrief?.desk(employee)!=="workbase" ||
+      !(controlTowerEmails.has(email) || profilePlacementOverrides[email]?.mappedEmployeeId==="beyond-shared-manager")) return "";
+  return date+":"+authState.user.id;
+}
+
+function showWorkbaseBrief(panel) {
+  const key = workbaseViewKey(getSelectedEmployee(),getActiveDateKey());
+  if (!key) return;
+  if (panel) {
+    panel.dataset.workbaseLive = "true";
+    panel.textContent = "워크베이스 운영 현황 확인 중…";
+    panel.style.cssText = "display:grid;gap:5px;padding:12px;margin:6px 0;background:#edf4ef;color:#163d32;border-radius:12px;font-size:13px;line-height:1.5;overflow-wrap:anywhere";
+  }
+  workbaseLive.load(key,authState.session.access_token).then(info=>{
+    if (key!==workbaseViewKey(getSelectedEmployee(),getActiveDateKey())) return;
+    if (!panel) {
+      if (info && document.getElementById("worklogReportSheet")?.hidden===false) renderOpenWorklogReport();
+      return;
+    }
+    if (!panel.isConnected) return;
+    panel.replaceChildren();
+    for(const text of info?[info.label,info.title,info.basis,info.action]:["워크베이스 · 최신 집계 미확인"]) {
+      const line = document.createElement(panel.childElementCount?"span":"strong");
+      line.textContent=text;
+      panel.append(line);
+    }
+    const link = document.createElement("a");
+    link.href="https://work-base.kr/mainpage";
+    link.target="_blank";
+    link.rel="noopener noreferrer";
+    link.textContent="워크베이스 열기 ↗";
+    panel.append(link);
+    const refresh = document.createElement("button");
+    refresh.type = "button";
+    refresh.textContent = "현황 새로고침";
+    refresh.onclick = () => {
+      workbaseLive.clear();
+      showWorkbaseBrief(panel);
+    };
+    panel.append(refresh);
+  });
+}
+
 function renderWorklogTaskBoard(log) {
   const board = document.getElementById("worklogTaskBoard");
   board.innerHTML = "";
   board.appendChild(renderWorklogPriorityWarning(log));
+  if (workbaseViewKey(getSelectedEmployee(),getActiveDateKey())) {
+    const panel = document.createElement("aside");
+    board.append(panel);
+    showWorkbaseBrief(panel);
+  }
   const directivePanel = renderInlineWorklogDirectivePanel(log);
   if (directivePanel) board.appendChild(directivePanel);
   const list = document.createElement("section");
@@ -27896,6 +27963,11 @@ function getDailyDeskBrief(model, tasks) {
     }
   }
   const label = logs.length ? "열람 가능한 동기화 일지 포함 · 피트니스 제외" : "작성자 기록만";
+  const liveKey = workbaseViewKey(employee,dateKey);
+  if (liveKey) return workbaseLive.peek(liveKey) || {
+    key:"workbase",linked:false,label:"워크베이스 운영 현황",basis:dateKey+" · 최신 집계 미확인",
+    title:"당일 수치 확인이 필요합니다",action:"워크베이스에서 오늘의 계약 만료와 좌석 배정을 확인하세요."
+  };
   return window.DeskBrief.brief({ ...model, tasks }, window.FieldSources, { logs, label });
 }
 
@@ -28134,6 +28206,7 @@ function openWorklogReportSheet() {
   if (model.aiEnabled) setWorklogReportAiStatus(model.aiCoaching ? "cached" : "ready");
   backdrop.hidden = false;
   sheet.hidden = false;
+  if (model.deskBrief?.key==="workbase") showWorkbaseBrief();
   if (["cash", "closing", "handover"].includes(model.deskBrief?.key)) {
     const viewer = authState.user?.id;
     const refresh = canAccessAllWorklogs() ? refreshVisibleStaffWorklogsForActiveDate : refreshCoworkerWorklogsForActiveDate;
