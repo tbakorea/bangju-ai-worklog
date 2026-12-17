@@ -14666,6 +14666,7 @@ function mergeVisibleStaffWorklogStates(rows = [], dateKey = getActiveDateKey())
   authState.visibleWorklogEmployeeRecords ||= new Map();
   authState.visibleWorklogEmployeeRecords.set(dateKey, {
     employeeIds: visibleEmployeeIds,
+    syncedLogIds: new Set(selectedLogs.keys()),
     checkedAt: Date.now(),
   });
   return true;
@@ -27867,6 +27868,37 @@ function getFitnessReportIssueLines(record) {
   ];
 }
 
+// Use only the current viewer’s recently synced, readable worklogs.
+// Never attach source rows to the report, AI context or stored employee log.
+function getDailyDeskBrief(model, tasks) {
+  const desk = window.DeskBrief?.desk(model.employee);
+  if (!desk || !model.aiEnabled) return null;
+  const logs = [];
+  const { dateKey, employee } = model;
+  const record = authState.visibleWorklogEmployeeRecords?.get(dateKey);
+  if (["cash", "closing", "handover"].includes(desk) && record?.syncedLogIds && Date.now() - record.checkedAt < 120000) {
+    const viewer = getProfileMappedEmployeeId();
+    const author = getEmployeeWorklogId(employee);
+    const ids = new Set(record.syncedLogIds);
+    if (viewer) ids.add(viewer);
+    ids.delete(author === "profile-user" ? viewer : author);
+    ids.delete("profile-user");
+    for (const id of ids) {
+      if (!canReadEmployeeWorklog(id)) continue;
+      const other = findEmployeeRecordById(id) || authState.coworkerEmployees?.find(item => getEmployeeWorklogId(item) === id);
+      const log = state.employeeLogs?.[dateKey]?.[id];
+      if (!log || !isAssignedWorklogEmployee(other) || isRepresentativeWorklogEmployee(other) || isFitnessEmployeeRecord(other)) continue;
+      logs.push({
+        tasks: getReportArchiveTasks(log),
+        schedule: getReportArchiveScheduleEntries(log).map(entry => ({ text: getScheduleEntryText(entry) })),
+        reportText: [log.report, log.record].filter(Boolean).join(" "),
+      });
+    }
+  }
+  const label = logs.length ? "열람 가능한 동기화 일지 포함 · 피트니스 제외" : "작성자 기록만";
+  return window.DeskBrief.brief({ ...model, tasks }, window.FieldSources, { logs, label });
+}
+
 function buildWorklogDailyReportModel(options = {}) {
   const employee = options.employee || getSelectedEmployee();
   const dateKey = options.dateKey || getActiveDateKey();
@@ -27946,6 +27978,7 @@ function buildWorklogDailyReportModel(options = {}) {
   model.aiCoaching = aiCacheEntry?.coaching || null;
   model.aiCoachModel = aiCacheEntry?.model || "";
   model.aiCoachGeneratedAt = aiCacheEntry?.generatedAt || "";
+  model.deskBrief = getDailyDeskBrief(model, tasks);
   return model;
 }
 
@@ -28002,6 +28035,7 @@ function renderWorklogDailyReportTemplate(model = buildWorklogDailyReportModel()
           <div>${getWorklogReportCoachingRows(model).map(([title, text]) => `<p><b>${escapeHtml(title)}</b><span>${escapeHtml(text)}</span></p>`).join("")}</div>
         </div>` : ""}
       </section>
+      ${window.FieldNotes?.render(model) || ""}
       <footer class="worklog-report-action-brief">
         <b>Bangju Action Brief</b>
         <span>업무일지 원문과 시간대별 기록을 근거로 자동 정리했습니다. 미완료 업무는 다음 실행계획에서 재확인합니다.</span>
@@ -28100,6 +28134,14 @@ function openWorklogReportSheet() {
   if (model.aiEnabled) setWorklogReportAiStatus(model.aiCoaching ? "cached" : "ready");
   backdrop.hidden = false;
   sheet.hidden = false;
+  if (["cash", "closing", "handover"].includes(model.deskBrief?.key)) {
+    const viewer = authState.user?.id;
+    const refresh = canAccessAllWorklogs() ? refreshVisibleStaffWorklogsForActiveDate : refreshCoworkerWorklogsForActiveDate;
+    refresh().then(() => {
+      if (!sheet.hidden && viewer === authState.user?.id && getActiveDateKey() === model.dateKey
+        && getEmployeeWorklogId(getSelectedEmployee()) === getEmployeeWorklogId(model.employee)) renderOpenWorklogReport();
+    }).catch(() => { /* Keep the already labelled local scope on network failure. */ });
+  }
   requestAnimationFrame(() => {
     sheet.classList.add("is-open");
     fitWorklogReportPreview();
@@ -28180,7 +28222,7 @@ function getWorklogReportExportHeight(model = buildWorklogDailyReportModel()) {
   return Math.max(1754, 1754 + taskOverflow + scheduleOverflow + narrativeOverflow);
 }
 
-async function measureWorklogReportExportHeight(model = buildWorklogDailyReportModel()) {
+async function measureWorklogReportExportHeight(model = buildWorklogDailyReportModel(), layout = null) {
   const estimatedHeight = getWorklogReportExportHeight(model);
   const host = document.createElement("div");
   host.style.cssText = "position:fixed;left:-100000px;top:0;width:1240px;visibility:hidden;pointer-events:none;";
@@ -28189,9 +28231,17 @@ async function measureWorklogReportExportHeight(model = buildWorklogDailyReportM
   document.body.appendChild(host);
   if (document.fonts?.ready) await document.fonts.ready;
   const page = shadow.querySelector(".worklog-daily-report-page");
+  const note = page?.querySelector("[data-field-note]");
+  if (layout && note) {
+    const top = note.getBoundingClientRect().top - page.getBoundingClientRect().top;
+    const end = page.querySelector("footer.worklog-report-action-brief").getBoundingClientRect().bottom - page.getBoundingClientRect().top;
+    const boundary = (Math.floor(top / 1754) + 1) * 1754;
+    if (end + 56 > boundary) note.style.marginTop = Math.ceil(parseFloat(getComputedStyle(note).marginTop) + boundary - top + 56) + "px";
+    layout.markup = page.outerHTML;
+  }
   const measuredHeight = Math.ceil(Math.max(page?.scrollHeight || 0, page?.getBoundingClientRect().height || 0)) + 4;
   host.remove();
-  return Math.max(estimatedHeight, measuredHeight);
+  return Math.max(estimatedHeight, measuredHeight - (note ? 4 : 0));
 }
 
 function getWorklogReportExportCss(height = 1754) {
@@ -28254,8 +28304,11 @@ function getWorklogReportExportCss(height = 1754) {
 async function renderWorklogReportCanvas() {
   // Export the current report without waiting for optional AI/network requests.
   const model = buildWorklogDailyReportModel();
-  const height = await measureWorklogReportExportHeight(model);
-  return renderReportMarkupCanvas(renderWorklogDailyReportTemplate(model), getWorklogReportExportCss(height), 1240, height);
+  const layout = {};
+  const height = window.FieldNotes?.render(model)
+    ? await measureWorklogReportExportHeight(model, layout)
+    : await measureWorklogReportExportHeight(model);
+  return renderReportMarkupCanvas(layout.markup || renderWorklogDailyReportTemplate(model), getWorklogReportExportCss(height), 1240, height);
 }
 
 async function saveWorklogReportImage() {

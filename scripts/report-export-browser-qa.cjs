@@ -29,6 +29,36 @@ const server = spawn('/usr/bin/python3', ['-m','http.server','8823'], {cwd:requi
       const style=getComputedStyle(document.getElementById(id));
       if(!style.backgroundImage.includes('gradient')||style.color!=='rgb(255, 255, 255)')throw Error(id+' missing contrast');
     }
+    const day='2099-01-02';
+    const personal=buildWorklogDailyReportModel({dateKey:day,log:{tasks:[{text:'좌석 배정'}]}});
+    if(personal.deskBrief?.id!=='seat'||!renderWorklogDailyReportTemplate(personal).includes('워크베이스 운영 점검'))throw Error('own workbase brief '+personal.deskBrief?.key);
+    const author={id:'bangju-finance-kimkyunghee',org:'방주',name:'김경희'};
+    const second='bangju-finance-assistant';
+    const diary={tasks:[{text:'비공개 전표',status:'보류'}]};
+    authState.visibleWorklogEmployeeRecords.set(day,{employeeIds:new Set([author.id,second]),syncedLogIds:new Set([author.id,second]),checkedAt:Date.now()});
+    state.employeeLogs[day]={[second]:diary,[author.id]:diary};
+    const oldRead=canReadEmployeeWorklog,oldViewer=getProfileMappedEmployeeId;
+    try {
+      for(const viewer of ['qa-rep',author.id]){
+        getProfileMappedEmployeeId=()=>viewer;
+        for(const allowed of [false,true]){
+          canReadEmployeeWorklog=id=>allowed&&id===second;
+          const draft=buildWorklogDailyReportModel({employee:author,dateKey:day,log:{tasks:[{text:'정산'}]}});
+          const brief=draft.deskBrief;
+          if(brief?.key!=='closing'||!brief.title.includes('보류·연기 '+Number(allowed)+'건')||!brief.basis.includes('기록 '+(allowed?2:1)+'명')||JSON.stringify(draft).includes('비공개 전표'))throw Error('desk scope '+JSON.stringify(brief));
+        }
+      }
+    } finally {
+      canReadEmployeeWorklog=oldRead;getProfileMappedEmployeeId=oldViewer;
+      authState.visibleWorklogEmployeeRecords.delete(day);delete state.employeeLogs[day];
+    }
+    const noteModel={...buildWorklogDailyReportModel(),deskBrief:null,employee:{org:'(주)방주',workplace:'재무'},dateKey:'2026-12-15',aiEnabled:true};
+    const noteLayout={};
+    const noteHeight=await measureWorklogReportExportHeight(noteModel,noteLayout);
+    if(!noteLayout.markup.includes('data-field-note="finance"')||!noteLayout.markup.includes('<svg'))throw Error('missing finance comic');
+    const noteCanvas=await renderReportMarkupCanvas(noteLayout.markup,getWorklogReportExportCss(noteHeight),1240,noteHeight);
+    if(!(await canvasToBlob(noteCanvas,'image/png')).size)throw Error('field notes export');
+    if(renderWorklogDailyReportTemplate({...noteModel,aiEnabled:false}).includes('data-field-note'))throw Error('historical report changed');
     const basic=buildFitnessReportModel();
     const rows=getFitnessReportScheduleRows([{time:'09:30',text:'분 단위'},{time:'09:30',text:'동시 일정'},{time:'23:00',text:'마감 완료'}]);
     if(!rows.some(r=>r.text==='분 단위 · 동시 일정')||!rows.some(r=>r.text==='마감 완료'))throw Error('schedule entries missing');
