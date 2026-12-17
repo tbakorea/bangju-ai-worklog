@@ -28234,9 +28234,30 @@ async function measureWorklogReportExportHeight(model = buildWorklogDailyReportM
   const note = page?.querySelector("[data-field-note]");
   if (layout && note) {
     const top = note.getBoundingClientRect().top - page.getBoundingClientRect().top;
-    const end = page.querySelector("footer.worklog-report-action-brief").getBoundingClientRect().bottom - page.getBoundingClientRect().top;
-    const boundary = (Math.floor(top / 1754) + 1) * 1754;
-    if (end + 56 > boundary) note.style.marginTop = Math.ceil(parseFloat(getComputedStyle(note).marginTop) + boundary - top + 56) + "px";
+    const footer = page.querySelector("footer.worklog-report-action-brief");
+    const end = footer.getBoundingClientRect().bottom - page.getBoundingClientRect().top;
+    const pageHeight = Math.round(1240 * 297 / 210);
+    const boundary = Math.ceil(top / pageHeight) * pageHeight;
+    // Start the illustrated edition on a fresh sheet, even for a short journal.
+    // Measure before enlarging the type so the first page's content stays put.
+    if (note.hasAttribute("data-edition")) {
+      const priorEnd = note.previousElementSibling.getBoundingClientRect().bottom - page.getBoundingClientRect().top;
+      const start = Math.ceil(priorEnd / pageHeight) * pageHeight;
+      // Fit the largest readable type that keeps the caption and action together.
+      for (const size of [34, 32, 30, 27, 24]) {
+        note.style.fontSize = size + "px";
+        if (note.getBoundingClientRect().height <= pageHeight - 310) break;
+      }
+      note.style.marginTop = Math.ceil(start - priorEnd + 88) + "px";
+      footer.style.cssText = "display:flex;justify-content:space-between;margin-top:64px;padding:18px 0 0;border-top:1px solid #b0b9b2;background:transparent;color:#495953;font-size:18px";
+      footer.querySelector("b").style.color = "inherit";
+      footer.querySelector("span").textContent = model.dateLabel;
+      const bottom = footer.getBoundingClientRect().bottom - page.getBoundingClientRect().top;
+      footer.style.marginTop = Math.floor(Math.max(32, 64 + start + pageHeight - 92 - bottom)) + "px";
+      page.style.minHeight = (start + pageHeight) + "px";
+    } else if (end + 56 > boundary) {
+      note.style.marginTop = Math.ceil(parseFloat(getComputedStyle(note).marginTop) + boundary - top + 56) + "px";
+    }
     layout.markup = page.outerHTML;
   }
   const measuredHeight = Math.ceil(Math.max(page?.scrollHeight || 0, page?.getBoundingClientRect().height || 0)) + 4;
@@ -30538,6 +30559,7 @@ async function renderReportMarkupCanvas(markup, css, width, height) {
   style.textContent = css;
   root.append(style);
   root.insertAdjacentHTML("beforeend", markup);
+  if (root.querySelector("[data-comic-sheet]")) await window.FieldNotes.embedArtwork(root);
   // HTML void tags/entities/boolean attributes must be serialized as valid XHTML.
   const html = new XMLSerializer().serializeToString(root);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><foreignObject width="100%" height="100%">${html}</foreignObject></svg>`;

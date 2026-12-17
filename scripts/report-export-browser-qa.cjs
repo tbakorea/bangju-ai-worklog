@@ -56,7 +56,22 @@ const server = spawn('/usr/bin/python3', ['-m','http.server','8823'], {cwd:requi
     const noteLayout={};
     const noteHeight=await measureWorklogReportExportHeight(noteModel,noteLayout);
     if(!noteLayout.markup.includes('data-field-note="finance"')||!noteLayout.markup.includes('<svg'))throw Error('missing finance comic');
+    const proof=document.createElement('div');
+    proof.style.cssText='position:fixed;top:0;left:-3000px;width:1240px;visibility:hidden';
+    const shadow=proof.attachShadow({mode:'open'});
+    shadow.innerHTML='<style>'+getWorklogReportExportCss(noteHeight)+'</style>'+noteLayout.markup;
+    document.body.append(proof);
+    const panels=Array.from(shadow.querySelectorAll('[data-comic-sheet]'),node=>node.getBoundingClientRect());
+    const story=shadow.querySelector('[data-field-note]').getBoundingClientRect();
+    proof.remove();
+    if(panels.length!==3||story.top<1754||noteHeight%1754!==0||Math.floor(story.top/1754)!==Math.floor((story.bottom-1)/1754)) throw Error('split comic');
     const noteCanvas=await renderReportMarkupCanvas(noteLayout.markup,getWorklogReportExportCss(noteHeight),1240,noteHeight);
+    for(const rect of panels){
+      const pixels=noteCanvas.getContext('2d').getImageData(rect.x+3000+10,rect.y+10,rect.width-20,rect.height-20).data;
+      let dark=0;
+      for(let i=0;i<pixels.length;i+=4) if(pixels[i]<120) dark++;
+      if(dark<pixels.length/100)throw Error('missing comic artwork in canvas');
+    }
     if(!(await canvasToBlob(noteCanvas,'image/png')).size)throw Error('field notes export');
     if(renderWorklogDailyReportTemplate({...noteModel,aiEnabled:false}).includes('data-field-note'))throw Error('historical report changed');
     const basic=buildFitnessReportModel();

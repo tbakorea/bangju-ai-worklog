@@ -46,3 +46,24 @@ test("Workbase shortcut stays in the shared office briefing only",()=>{
     assert.ok(!notes.render({...m,aiEnabled:false}).includes("work-base.kr"));
   }
 });
+test("a flagged task drives the weekday edition without disclosing its text",()=>{
+  const m={...model("추소영","상담","비욘드컴퍼니"),dateKey:"2026-12-17"};
+  m.tasks.push({text:"비공개 좌석 중복 배정",status:"보류"});
+  m.deskBrief=brief(m,src);
+  const html=notes.render(m);
+  assert.match(html,/빈 의자에도 계약이 있다/);
+  assert.match(html,/가상 사례/);
+  assert.match(html,/과거 자료/);
+  assert.equal(html.split("오늘 한 가지").length,2);
+  assert.ok(!html.includes("비공개"));
+  m.tasks[1].status="완료";
+  assert.equal(brief(m,src).id,"chat");
+});
+test("no unrelated illustration when only a technical task matches",()=>{
+  const m=model("김성민","특허 출원","비욘드컴퍼니");
+  m.deskBrief=brief(m,src);
+  assert.equal(m.deskBrief.id,"TBA-05");
+  const html=notes.render(m);
+  assert.match(html,/출원/);
+  assert.doesNotMatch(html,/data-comic-sheet/);
+});

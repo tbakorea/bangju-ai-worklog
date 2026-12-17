@@ -20,3 +20,30 @@ test('combined operations receive both desks and all episodes have an action and
    assert.ok(entry.every(Boolean));
  }
 });
+test('six complete illustrated editions with rotating captions and consistent Friday reprints',()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const titles=new Set();
+ for(const [key,section] of Object.entries(notes.sections)){
+  const file=fs.readFileSync(path.join(__dirname,'../assets/field-notes',key+'.webp'));
+  assert.equal(file.toString('ascii',8,12),'WEBP');
+  assert.ok(file.length<600000);
+  section[4].forEach(([title],index)=>{
+   titles.add(title);
+   const html=notes.strip(key,index);
+   assert.equal((html.match(/data-comic-sheet/g)||[]).length,3);
+   assert.ok(html.includes('/'+key+'.webp'));
+  });
+ }
+ assert.equal(titles.size,18);
+ for(const key of ['cash','closing','handover','tba','workbase']){
+  const issues=new Set();
+  for(let i=0;i<6;i++){
+   const dateKey=new Date(Date.UTC(2026,11,18+i*7)).toISOString().slice(0,10);
+   const m={dateKey,aiEnabled:true,deskBrief:{key,label:'',basis:'',title:'',action:''}};
+   const html=notes.render(m);
+   assert.equal(html,notes.render(m));
+   issues.add(html.match(/№ (\d+)/)[1]);
+  }
+  assert.equal(issues.size,3);
+ }
+});

@@ -9482,6 +9482,16 @@ textarea:focus-visible {
     transform-origin: top left;
   }
 
+  /* The 760px report is scaled to phone width. Keep the story readable. */
+  .worklog-report-preview [data-edition] { font-size: 29px !important; }
+  .worklog-report-preview [data-panels] { grid-template-columns: 1fr !important; }
+  .worklog-report-preview [data-panels] > div {
+    display: grid;
+    grid-template-columns: 43% 1fr;
+    gap: .75em;
+    align-items: center;
+  }
+
   .worklog-report-sheet > footer {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
