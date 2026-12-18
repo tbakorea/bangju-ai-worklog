@@ -1,13 +1,27 @@
-const { createHmac, timingSafeEqual, randomBytes, createHash } = require("node:crypto");
+const { hkdfSync, createHmac, timingSafeEqual, randomBytes, createHash } = require("node:crypto");
 const accounts = new Set(["2727f16004f30907ad971412e307d81bf6db6ed513904e295142201193a06759", "e975d552e895bf2554244913fa118a5feca3b1450e7c73981e53f69bc2dcad01"]);
 const endpoint = "https://work-base.kr/api/worklog-summary";
+// The verifier stays on the Worklog server. Workbase never gets a signing key.
+const recent = new Map();
+const lifetime = 12000;
+function signingKey() {
+  if (process.env.WORKBASE_BRIDGE_SECRET) return process.env.WORKBASE_BRIDGE_SECRET;
+  const source = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  return source ? Buffer.from(hkdfSync("sha256",source,"bangju-worklog",endpoint+"/proof/v1",32)) : null;
+}
+function acceptOnce(proof,secret,now) {
+  if (!verify(proof,secret,now) || recent.has(proof)) return false;
+  for (const [key,until] of recent) if (until<=now) recent.delete(key);
+  recent.set(proof,now+lifetime);
+  return true;
+}
 function sign(id, secret) {
   return createHmac("sha256", secret).update(endpoint+"\n"+id).digest("hex");
 }
 function verify(proof, secret, now) {
   if (!/^\d{13}\.[a-f0-9]{32}\.[a-f0-9]{64}$/.test(proof)) return false;
   const [stamp, nonce, mac] = proof.split(".");
-  return now >= Number(stamp) && now - Number(stamp) < 30000 &&
+  return now >= Number(stamp) && now - Number(stamp) < lifetime &&
     timingSafeEqual(Buffer.from(mac), Buffer.from(sign(stamp+"."+nonce, secret)));
 }
 function project(data) {
@@ -21,10 +35,10 @@ function project(data) {
   return result;
 }
 async function bridge(req,res,user,url,apikey) {
-  const secret = process.env.WORKBASE_BRIDGE_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const secret = signingKey();
   if (!secret) return res.status(503).end();
   if (req.query.bridge==="verify")
-    return res.status(verify(String(req.headers["x-worklog-proof"]||""),secret,Date.now()) ? 204 : 403).end();
+    return res.status(acceptOnce(String(req.headers["x-worklog-proof"]||""),secret,Date.now()) ? 204 : 403).end();
   const email = String(user?.email||"").trim().toLowerCase();
   if (!user?.email_confirmed_at || !accounts.has(createHash("sha256").update(email).digest("hex")))
     return res.status(403).end();

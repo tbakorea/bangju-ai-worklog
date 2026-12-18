@@ -58,3 +58,15 @@ test("only confirmed approved accounts, no bearer forwarded",async t=>{
   await bridge(req,res,user,"test","test");
   assert.deepEqual(res.value,sample);
 });
+test("verifier rejects repeated proof on the same instance",async t=>{
+  const saved=process.env.WORKBASE_BRIDGE_SECRET;
+  process.env.WORKBASE_BRIDGE_SECRET="test";
+  t.after(()=>{if(saved)process.env.WORKBASE_BRIDGE_SECRET=saved;else delete process.env.WORKBASE_BRIDGE_SECRET;});
+  const id=Date.now()+"."+"a".repeat(32);
+  const req={query:{bridge:"verify"},headers:{"x-worklog-proof":id+"."+sign(id,"test")}};
+  const res={status(n){this.code=n;return this;},end(){}};
+  await bridge(req,res);
+  assert.equal(res.code,204);
+  await bridge(req,res);
+  assert.equal(res.code,403);
+});

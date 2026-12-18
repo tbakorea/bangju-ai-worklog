@@ -7556,6 +7556,7 @@ function renderPulse(target) {
     <div class="pulse-head"><div><small>BEYOND OS　 /　 ${escapeHtml(day)}</small>
       <h2>${blocks.length ? `지원·보류 확인 ${blocks.length}명` : heading}</h2></div>
       <button type="button" data-surface>${target === "executive" ? "통합관제" : canAccessAllWorklogs() ? "전체 일지" : "사업장 일지"} ↗</button></div>
+    <button type="button" data-desk>경영 브리핑 · 기록 검색 · 목표 계산 ↗</button>
     <div class="pulse-grid">
       <div><small>일지 기록</small><strong>${written} / ${rows.length}명</strong></div>
       <div><small>업무 완료</small><strong>${done} / ${total}건</strong></div>
@@ -7578,6 +7579,7 @@ function renderPulse(target) {
     const button = event.target.closest("button");
     if (!button || activeView !== target || !canAccessControlTower() || !isProfileApproved() || day !== getActiveDateKey()) return;
     const data = button.dataset;
+    if ("desk" in data) return window.DailyDesk?.manager();
     if ("week" in data) return readPulseWeek(groups, day, target);
     if ("case" in data) {
       const row = blocks[data.case];
@@ -12443,6 +12445,7 @@ function executeGlobalCommandItem(item) {
 }
 
 function clearAuthRuntimeState() {
+  window.DailyDesk?.close();
   flushDeferredStateSave();
   cancelDeferredInputRenders();
   clearFitnessReportCaches();
@@ -12795,7 +12798,7 @@ async function applySession(session) {
   // requests.
   const initialLandingView = getInitialLandingView();
   switchView(initialLandingView, { skipRemoteRefresh: true });
-  showDailyWelcome();
+  if (!window.DailyDesk?.welcome()) showDailyWelcome();
   renderAuthStatus("업무기록을 최신 상태로 불러오는 중입니다.");
   await loadRemoteWorklogForActiveDate();
   // 서버 원장을 먼저 병합한 뒤, 같은 로그인 계정·직원·날짜에만 속하는
@@ -15183,10 +15186,13 @@ function renderSmartNextAction(scope = "worklog", log = null) {
     <h3 title="${escapeAttr(item.title)}">${escapeHtml(item.title)}</h3><p title="${escapeAttr(item.reason)}">${escapeHtml(item.reason)}</p></div>
     <div class="smart-next-action-actions"><button type="button" data-smart-open>확인하기</button>${candidates.length > 1 ? '<button type="button" data-smart-alternate>다른 제안</button>' : ""}</div>
     <p class="smart-next-action-evidence">현재 열린 본인 일지 기준${context.sourceWaiting ? " · 피트니스 추가 자료 확인 보류" : ""}</p>`;
+  const launch = window.DailyDesk ? '<div class="desk-launch"><button type="button" data-quick>＋ 빠른 기록</button><button type="button" data-wrap>마감</button></div>' : "";
   const renderKey = `${context.key}:${item.id}:${markup}`;
   if (host.__smartRenderKey === renderKey) return;
   const focusedButton = host.contains(document.activeElement) ? (document.activeElement?.hasAttribute("data-smart-alternate") ? "[data-smart-alternate]" : "[data-smart-open]") : "";
-  host.innerHTML = markup; host.__smartRenderKey = renderKey;
+  host.innerHTML = markup + launch; host.__smartRenderKey = renderKey;
+  host.querySelector("[data-quick]")?.addEventListener("click", () => window.DailyDesk.employee());
+  host.querySelector("[data-wrap]")?.addEventListener("click", () => window.DailyDesk.employee("wrap"));
   if (focusedButton) host.querySelector(focusedButton)?.focus({ preventScroll: true });
   host.querySelector("[data-smart-open]").onclick = () => openSmartNextAction(scope, item.id);
   host.querySelector("[data-smart-alternate]")?.addEventListener("click", () => {
@@ -28248,6 +28254,7 @@ function fitWorklogReportPreview() {
 }
 
 function closeWorklogReportSheet() {
+  setReportOptions(document.querySelector('[aria-controls="worklogFormats"]'),false);
   const backdrop = document.getElementById("worklogReportBackdrop");
   const sheet = document.getElementById("worklogReportSheet");
   sheet?.classList.remove("is-open");
@@ -29869,6 +29876,7 @@ function fitFitnessReportPreview() {
 }
 
 function closeFitnessReportSheet() {
+  setReportOptions(document.querySelector('[aria-controls="fitnessFormats"]'),false);
   const backdrop = document.getElementById("fitnessReportBackdrop");
   const sheet = document.getElementById("fitnessReportSheet");
   sheet?.classList.remove("is-open");
@@ -30772,6 +30780,14 @@ function openReportFileDelivery(artifacts, title = "보고서 저장·공유") {
 }
 
 let reportExportBusy = false;
+function setReportOptions(button, expanded) {
+  document.getElementById(button.getAttribute("aria-controls")).hidden = !expanded;
+  button.setAttribute("aria-expanded",String(expanded));
+  button.textContent = expanded ? "접기 ▴" : "저장·공유 ▾";
+}
+document.querySelectorAll("[data-file-options]").forEach(button=>{
+  button.onclick = () => setReportOptions(button,button.getAttribute("aria-expanded")!=="true");
+});
 async function runReportExportAction(button, action) {
   if (reportExportBusy) return;
   reportExportBusy = true;
@@ -30960,6 +30976,7 @@ function switchView(view, options = {}) {
     window.setTimeout(() => switchView(view, options), 0);
     return;
   }
+  if (document.getElementById("dailyDesk")?.open && view !== "auth" && authState.user && isProfileApproved() && !window.DailyDesk.discard()) return;
   const requestedView = view;
   if (view === "management") view = "control";
   if (isExplicitlySignedOut() && view !== "auth") {
@@ -30989,6 +31006,7 @@ function switchView(view, options = {}) {
       panel.onclick = null;
     }
   }
+  if (document.getElementById("dailyDesk")?.open) window.DailyDesk?.close();
   activeView = view;
   document.body.dataset.activeView = view;
   if (shouldHydrateRepresentativeControlForView(view)) {
@@ -31143,6 +31161,7 @@ function closeMainMenuPopover() {
 }
 
 function renderAll() {
+  window.DailyDesk?.check();
   renderGlobalEmployeeIdentity();
   renderMainMenuAuthButton();
   renderDateNav();

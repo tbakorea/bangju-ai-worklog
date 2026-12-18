@@ -163,6 +163,8 @@ const server = spawn('/usr/bin/python3', ['-m','http.server','8823'], {cwd:requi
     document.getElementById('worklogReportSheet').hidden=false;
     document.getElementById('worklogReportSheet').classList.add('is-open');
   `));
+  assert.equal(await page.locator('#worklogReportImageButton').isVisible(),false);
+  await page.locator('#worklogReportSheet [data-file-options]').click();
   await page.locator('#worklogReportImageButton').click();
   await page.locator('#reportFileDelivery').waitFor({state:'visible'});
   assert.equal(await page.locator('#worklogReportImageButton').isDisabled(),false);

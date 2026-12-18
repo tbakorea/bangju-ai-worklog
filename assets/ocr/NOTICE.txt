@@ -1,0 +1,4 @@
+Tesseract.js and tesseract.js-core 7.0.0 by the Tesseract.js authors, Apache 2.0.
+https://github.com/naptha/tesseract.js
+Korean trained data (4.0.0_best_int) distributed in @tesseract.js-data/kor 1.0.0.
+https://github.com/tesseract-ocr/tessdata_fast (Apache 2.0)

@@ -9,8 +9,10 @@
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
     <link rel="dns-prefetch" href="https://cdn.jsdelivr.net" />
     <link rel="stylesheet" href="./styles.css?v=20261217-issue" />
+    <link rel="stylesheet" href="./lib/daily-desk.css?v=20261219" />
   </head>
   <body>
+    <dialog id="dailyDesk" aria-labelledby="deskTitle"></dialog>
     <dialog id="dailyWelcome" aria-labelledby="dailyTitle">
       <form method="dialog"><button aria-label="닫기">×</button></form>
       <div class="dawn">
@@ -580,10 +582,13 @@
         <div class="worklog-report-preview" id="worklogReportPreview"></div>
         <section class="coaching-followup-host" id="worklogCoachingFollowup" aria-live="polite" hidden></section>
         <footer>
+          <button type="button" data-file-options aria-controls="worklogFormats" aria-expanded="false">저장·공유 ▾</button>
+          <div id="worklogFormats" class="desk-formats" hidden>
           <button type="button" id="worklogReportImageButton">JPEG 저장</button>
           <button type="button" id="worklogReportPngButton">PNG 저장</button>
           <button type="button" id="worklogReportPdfButton">PDF 저장</button>
           <button type="button" id="worklogReportShareButton" title="문자, 메일, 카카오톡 등 기기 공유창으로 보내기">보내기·공유</button>
+          </div>
           <button type="button" id="worklogReportArchiveButton">보고·보관함</button>
           <button type="button" id="worklogReportPrintButton">출력</button>
         </footer>
@@ -899,10 +904,13 @@
         <section class="coaching-followup-host" id="fitnessCoachingFollowup" aria-live="polite" hidden></section>
         <footer>
           <button type="button" id="fitnessReportConfirmButton" hidden>센터 보고 확정</button>
+          <button type="button" data-file-options aria-controls="fitnessFormats" aria-expanded="false">저장·공유 ▾</button>
+          <div id="fitnessFormats" class="desk-formats" hidden>
           <button type="button" id="fitnessReportImageButton">사진 저장</button>
           <button type="button" id="fitnessReportPngButton">PNG 저장</button>
           <button type="button" id="fitnessReportPdfButton">PDF 저장</button>
           <button type="button" id="fitnessReportShareButton" title="문자, 메일, 카카오톡 등 기기 공유창으로 보내기">보내기·공유</button>
+          </div>
           <button type="button" id="fitnessReportPrintButton">출력</button>
         </footer>
       </section>
@@ -1530,6 +1538,8 @@
     <script src="./lib/desk-brief.js?v=20261217-issue"></script>
     <script src="./lib/field-notes.js?v=20261217-issue"></script>
     <script src="./lib/workbase-live.js?v=20261217-1"></script>
-    <script src="./app.js?v=20261217-bridge"></script>
+    <script src="./lib/diary-tools.js?v=20261219"></script>
+    <script src="./lib/daily-desk.js?v=20261219"></script>
+    <script src="./app.js?v=20261219-desk"></script>
   </body>
 </html>

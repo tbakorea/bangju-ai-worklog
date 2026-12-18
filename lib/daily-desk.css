@@ -1,0 +1,233 @@
+#dailyDesk {
+  width: min(540px, 94vw);
+  max-height: 88dvh;
+  box-sizing: border-box;
+  padding: 0;
+  background: #fbfaf6;
+  color: #153e33;
+  border: 0;
+  border-radius: 22px;
+  box-shadow: 0 22px 80px #001e2240;
+  overscroll-behavior: contain;
+  text-align: left;
+}
+#dailyDesk::backdrop {
+  background: rgba(9, 32, 27, 0.54);
+  backdrop-filter: blur(5px);
+}
+#dailyDesk * {
+  box-sizing: border-box;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#dailyDesk [hidden] {
+  display: none !important;
+}
+#dailyDesk header {
+  display: flex;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 18px 20px;
+  background: #123e32;
+  color: #fff;
+}
+#dailyDesk h2,
+#dailyDesk h3 {
+  font-size: 19px;
+  margin: 4px 0;
+  line-height: 1.4;
+  color: inherit;
+  letter-spacing: -0.04em;
+  word-break: keep-all;
+}
+#dailyDesk h3 {
+  font-size: 16px;
+}
+#dailyDesk small {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  color: #87703b;
+}
+#dailyDesk header small {
+  color: #e2d4aa;
+}
+#dailyDesk .desk-body {
+  padding: 16px 18px 22px;
+}
+#dailyDesk nav,
+#dailyDesk .desk-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+#dailyDesk button,
+.desk-launch button {
+  appearance: none;
+  min-height: 42px;
+  background: white;
+  color: #154536;
+  border: 1px solid #d7e1da;
+  border-radius: 12px;
+  padding: 8px 12px;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: normal;
+  cursor: pointer;
+  line-height: 1.4;
+}
+#dailyDesk header button {
+  flex: none;
+  font-size: 23px;
+  line-height: 1;
+  width: 42px;
+  background: #ffffff14;
+  color: white;
+  border-color: transparent;
+}
+#dailyDesk nav button {
+  padding: 7px 5px;
+  font-size: 13px;
+  flex: 1 1 auto;
+}
+#dailyDesk button[aria-pressed="true"],
+#dailyDesk .primary,
+.desk-launch button:first-child {
+  background: #14533f;
+  color: #fff;
+  border-color: transparent;
+}
+#dailyDesk .primary {
+  width: 100%;
+  min-height: 48px;
+}
+#dailyDesk article,
+#dailyDesk [data-results] button,
+#dailyDesk [data-alerts] button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: #fff;
+  padding: 13px;
+  margin: 10px 0;
+  border: 1px solid #e2e6dd;
+  border-radius: 14px;
+  line-height: 1.55;
+  font-size: 15px;
+  white-space: pre-line;
+}
+#dailyDesk p {
+  font-size: 14px;
+  line-height: 1.6;
+  color: #425b50;
+  white-space: pre-line;
+  margin: 6px 0 12px;
+}
+#dailyDesk label {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+  margin-top: 12px;
+}
+#dailyDesk :is(textarea, input:not([type="checkbox"]), select) {
+  display: block;
+  width: 100%;
+  border: 1px solid #c9d8cd;
+  border-radius: 10px;
+  padding: 10px;
+  font-size: 16px;
+  line-height: 1.45;
+  color: #16362d;
+  background: white;
+  margin: 6px 0;
+}
+#dailyDesk .desk-row :is(select, input[type="time"]) {
+  width: auto;
+  flex: 1;
+  padding: 8px 4px;
+}
+#dailyDesk input[type="checkbox"] {
+  width: 23px;
+  height: 23px;
+  accent-color: #14533f;
+}
+#dailyDesk .desk-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+#dailyDesk [data-review] {
+  scroll-margin-top: 110px;
+}
+#dailyDesk [role="alert"] {
+  color: #9f3520;
+}
+.desk-launch {
+  grid-column: 1/-1;
+  display: flex;
+  gap: 6px;
+}
+.desk-launch button {
+  flex: 1;
+}
+@media print {
+  #dailyDesk,
+  .desk-launch,
+  [data-desk] {
+    display: none !important;
+  }
+}
+
+#dailyDesk .desk-trend {
+  display: grid;
+  grid-template-columns: 52px 1fr 74px;
+  gap: 10px;
+  align-items: center;
+  margin-top: 8px;
+  font-variant-numeric: tabular-nums;
+}
+#dailyDesk progress {
+  width: 100%;
+  accent-color: #19604a;
+  height: 10px;
+}
+#dailyDesk .desk-trend b {
+  text-align: right;
+}
+:is(#worklogReportSheet, #fitnessReportSheet) footer [data-file-options] {
+  background: #124735;
+  color: white;
+  border-radius: 10px;
+}
+:is(#worklogReportSheet, #fitnessReportSheet) footer .desk-formats {
+  order: 10;
+  grid-column: 1/-1;
+  flex-basis: 100%;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+:is(#worklogReportSheet, #fitnessReportSheet) footer .desk-formats[hidden] {
+  display: none !important;
+}
+:is(#worklogReportSheet, #fitnessReportSheet) footer .desk-formats button {
+  width: 100%;
+  font-size: 13px;
+  padding: 5px;
+  min-width: 0;
+  min-height: 44px;
+  white-space: normal;
+  border-radius: 9px;
+  word-break: keep-all;
+}
+@media (max-width: 480px) {
+  :is(#worklogReportSheet, #fitnessReportSheet) footer .desk-formats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
