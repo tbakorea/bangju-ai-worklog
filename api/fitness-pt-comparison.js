@@ -31,9 +31,9 @@ module.exports = async function(req, res) {
     const date = new Date(`${reportDate}T00:00:00Z`); date.setUTCDate(date.getUTCDate() - 1);
     const sourceDate = date.toISOString().slice(0, 10);
     const from = `${sourceDate}T00:00:00+09:00`, until = `${reportDate}T00:00:00+09:00`;
-    const fields = 'id,source_key,scheduled_at,session_type,status,active,source_updated_at,worklog_override_at';
+    const fields = 'id,source_key,scheduled_at,worklog_scheduled_at,session_type,status,active,source_updated_at,worklog_override_at';
     const [events, logs] = await Promise.all([
-      read(`/rest/v1/dagym_pt_schedule_events?center_key=eq.beyond-fitness&trainer_profile_id=eq.${encodeURIComponent(user.id)}&active=eq.true&scheduled_at=gte.${encodeURIComponent(from)}&scheduled_at=lt.${encodeURIComponent(until)}&select=${fields}&order=scheduled_at.asc&limit=1000`),
+      read(`/rest/v1/dagym_pt_schedule_events?center_key=eq.beyond-fitness&trainer_profile_id=eq.${encodeURIComponent(user.id)}&active=eq.true&or=(and(scheduled_at.gte.${encodeURIComponent(from)},scheduled_at.lt.${encodeURIComponent(until)}),and(worklog_scheduled_at.gte.${encodeURIComponent(from)},worklog_scheduled_at.lt.${encodeURIComponent(until)}))&select=${fields}&order=scheduled_at.asc&limit=1000`),
       read(`/rest/v1/worklog_states?user_id=eq.${encodeURIComponent(user.id)}&log_date=eq.${sourceDate}&select=state,updated_at&order=updated_at.desc&limit=1`),
     ]);
     if (events.length >= 1000) return res.status(503).json({ error: '수업 조회 범위를 확인해야 합니다. 대조를 보류합니다.' });

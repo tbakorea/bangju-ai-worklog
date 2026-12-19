@@ -183,20 +183,17 @@ check(
   "member names must be encrypted, rows limited by trainer permission, worklog corrections must not overwrite DaGym source data, and only attendance/no-show counted after source-ID deduplication"
 );
 check(
-  "DaGym lessons project only to one exact trainer and upcoming worklog slots",
-  js.includes("function normalizeDagymTrainerName")
-    && js.includes("function getDagymTrainerIdentityNames")
-    && /function resolveDagymTrainerEmployeeId[\s\S]{0,700}filter\(isFitnessEmployeeRecord\)[\s\S]{0,350}getDagymTrainerIdentityNames\(employee\)\.includes\(trainerName\)[\s\S]{0,450}matchedIds\.length !== 1[\s\S]{0,220}directId !== matchedId/.test(js)
-    && /function isDagymScheduleProjectionEligible[\s\S]{0,520}dateKey < nowParts\.dateKey[\s\S]{0,220}timeToMinutes\(scheduleParts\.time\) >= timeToMinutes\(nowParts\.time\)/.test(js)
-    && /function applyDagymPtScheduleRows[\s\S]{0,420}if \(dateKey < todayKey\) return 0;/.test(js)
-    && /function applyDagymPtScheduleMonth[\s\S]{0,620}dateKey >= todayKey[\s\S]{0,220}applyDagymPtScheduleRows\(rows, dateKey\)/.test(js)
-    && /const isUpcoming = isDagymScheduleProjectionEligible\(row, dateKey, now\);[\s\S]{0,260}if \(!isUpcoming && !existingEntry\) return;/.test(js)
-    && js.includes("if (!isUpcoming) return;")
-    && /function resolveTrainerProfileId[\s\S]{0,520}profile\.nickname[\s\S]{0,220}exact\.length === 1 \? exact\[0\]\.id : null/.test(dagymMonthlyScheduleApi)
-    && dagymMonthlyScheduleApi.includes("trainer_profile_id=is.null")
-    && dagymMonthlyScheduleApi.includes("ownNames.includes(normalizeName(row.trainer_name))")
-    && !dagymMonthlyScheduleApi.includes('"홍트"'),
-  "past lessons must not be injected, and ambiguous or mismatched trainer names must never enter another employee's worklog"
+  "DaGym projection uses authenticated trainer IDs, protected past entries and stable booking IDs",
+  js.includes("row.trainer_profile_id !== authState.user?.id")
+    && js.includes("matchedIds.length !== 1") && js.includes("directId !== matchedId")
+    && js.includes("date < today && date !== anchorDateKey")
+    && js.includes("!existingIds.has(key)") && js.includes("!row && !replaced && (elapsed")
+    && js.includes("grouped.get(id).set(sourceId, row)")
+    && dagymMonthlyScheduleApi.includes("exact.length === 1 ? exact[0].id : null")
+    && dagymMonthlyScheduleApi.includes("row.trainer_profile_id !== user.id")
+    && dagymMonthlyScheduleApi.includes("trainer_profile_id=eq.")
+    && !dagymMonthlyScheduleApi.includes("trainer_profile_id=is.null"),
+  "elapsed bookings today must be available for closeout without adding new bookings to past diaries"
 );
 check(
   "DaGym local monthly audit excludes member names",

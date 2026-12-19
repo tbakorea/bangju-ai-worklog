@@ -209,6 +209,17 @@ async function authorizeSyncRequest(request) {
   return Boolean(user && access?.canViewAll);
 }
 
+async function readSchedulePages(path) {
+  const rows = [];
+  for (let offset = 0; offset < 50000; offset += 500) {
+    const page = await supabaseRequest(path + "&limit=500&offset=" + offset);
+    if (!Array.isArray(page)) throw new Error("수업 조회 실패");
+    rows.push(...page);
+    if (page.length < 500) return rows;
+  }
+  throw new Error("수업 자료가 많아 시간표 갱신을 보류했습니다.");
+}
+
 async function handleUserRequest(request, response) {
   const user = await verifyUser(request);
   const access = user ? await loadProfileAccess(request, user) : null;
@@ -218,30 +229,19 @@ async function handleUserRequest(request, response) {
     if (!/^\d{4}-\d{2}$/.test(monthKey)) return response.status(400).json({ ok: false, error: "기준월 형식이 올바르지 않습니다." });
     const sourceFields = "id,month_key,trainer_name,trainer_employee_id,trainer_profile_id,member_name_ciphertext,scheduled_at,ended_at,session_type,status,status_source,postponed_to,class_label,active,source_updated_at,updated_at";
     const fields = `${sourceFields},worklog_member_name_ciphertext,worklog_scheduled_at,worklog_ended_at,worklog_session_type,worklog_class_label,worklog_note_ciphertext,worklog_trainer_request_employee_id,worklog_trainer_request_status,worklog_trainer_request_at,worklog_override_at`;
-    const makeBasePath = (selectFields) => `/rest/v1/dagym_pt_schedule_events?center_key=eq.${CENTER_KEY}&month_key=eq.${monthKey}&active=eq.true&select=${selectFields}&order=scheduled_at.asc&limit=2500`;
-    const basePath = makeBasePath(fields);
-    const legacyBasePath = makeBasePath(sourceFields);
-    const loadRows = async (filter = "") => {
-      try {
-        return await supabaseRequest(`${basePath}${filter}`);
-      } catch (error) {
-        if (!isWorklogOverrideColumnError(error)) throw error;
-        return supabaseRequest(`${legacyBasePath}${filter}`);
-      }
-    };
-    const ownNames = [access.profile.name, access.profile.nickname].map(normalizeName).filter(Boolean);
+    const start = monthKey + "-01";
+    if (!isValidDateKey(start)) return response.status(400).json({ error: "기준월을 확인해주세요." });
+    const until = new Date(start + "T00:00:00Z");
+    until.setUTCMonth(until.getUTCMonth() + 1);
+    const period = `or=(month_key.eq.${monthKey},and(postponed_to.gte.${start},postponed_to.lt.${until.toISOString().slice(0, 10)}))`;
+    const makeBasePath = (selectFields) => `/rest/v1/dagym_pt_schedule_events?center_key=eq.${CENTER_KEY}&${period}&active=eq.true&select=${selectFields}&order=scheduled_at.asc,id.asc`;
+    const filter = access.canViewAll ? "" : `&trainer_profile_id=eq.${encodeURIComponent(user.id)}`;
     let visibleRows;
-    if (access.canViewAll) {
-      visibleRows = await loadRows();
-    } else {
-      const [mappedRows, unmappedRows] = await Promise.all([
-        loadRows(`&trainer_profile_id=eq.${encodeURIComponent(user.id)}`),
-        loadRows("&trainer_profile_id=is.null"),
-      ]);
-      visibleRows = [...new Map([
-        ...mappedRows,
-        ...unmappedRows.filter((row) => ownNames.includes(normalizeName(row.trainer_name))),
-      ].map((row) => [row.id, row])).values()];
+    try {
+      visibleRows = await readSchedulePages(makeBasePath(fields) + filter);
+    } catch (error) {
+      if (!isWorklogOverrideColumnError(error)) throw error;
+      visibleRows = await readSchedulePages(makeBasePath(sourceFields) + filter);
     }
     return response.status(200).json({ ok: true, rows: visibleRows.map(serializeScheduleRow) });
   }
@@ -259,29 +259,48 @@ async function handleUserRequest(request, response) {
       return response.status(400).json({ ok: false, error: "수업 상태값이 올바르지 않습니다." });
     }
     if (postponedTo && !isValidDateKey(postponedTo)) return response.status(400).json({ ok: false, error: "연기 날짜가 올바르지 않습니다." });
-    const sourceFields = "id,trainer_profile_id,member_name_ciphertext,scheduled_at,ended_at,session_type,status,status_source,postponed_to,class_label";
+    const sourceFields = "id,trainer_profile_id,trainer_employee_id,trainer_name,member_name_ciphertext,scheduled_at,ended_at,session_type,status,status_source,postponed_to,class_label,updated_at";
     const fields = `${sourceFields},worklog_member_name_ciphertext,worklog_scheduled_at,worklog_ended_at,worklog_session_type,worklog_class_label,worklog_note_ciphertext,worklog_trainer_request_employee_id,worklog_trainer_request_status,worklog_trainer_request_at,worklog_override_at`;
     let row;
     try {
-      [row] = await supabaseRequest(`/rest/v1/dagym_pt_schedule_events?id=eq.${encodeURIComponent(id)}&select=${fields}&limit=1`);
+      [row] = await supabaseRequest(`/rest/v1/dagym_pt_schedule_events?id=eq.${encodeURIComponent(id)}&active=eq.true&center_key=eq.${CENTER_KEY}&select=${fields}&limit=1`);
     } catch (error) {
       if (!isWorklogOverrideColumnError(error)) throw error;
       if (hasOverride) return response.status(503).json({ ok: false, error: "수업 일정 수정 기능을 준비하고 있습니다. 잠시 후 다시 시도해주세요." });
-      [row] = await supabaseRequest(`/rest/v1/dagym_pt_schedule_events?id=eq.${encodeURIComponent(id)}&select=${sourceFields}&limit=1`);
+      [row] = await supabaseRequest(`/rest/v1/dagym_pt_schedule_events?id=eq.${encodeURIComponent(id)}&active=eq.true&center_key=eq.${CENTER_KEY}&select=${sourceFields}&limit=1`);
     }
-    if (!row || (!access.canViewAll && row.trainer_profile_id !== user.id)) return response.status(403).json({ ok: false, error: "이 수업을 변경할 권한이 없습니다." });
+    if (!row || row.trainer_profile_id !== user.id || /대표|^owner$/i.test(access.profile.role || "") || access.profile.access_preset === "owner") return response.status(403).json({ ok: false, error: "이 수업을 변경할 권한이 없습니다." });
 
+    const currentStart = row.worklog_scheduled_at || row.scheduled_at;
+    const moved = getKstDateKey(currentStart) !== getKstDateKey(row.scheduled_at);
+    if (hasStatus && hasOverride) return response.status(400).json({error: "한 번에 한 가지 변경만 저장해주세요."});
     const updatedAt = new Date().toISOString();
     const update = { updated_at: updatedAt };
     if (hasStatus) {
       update.status = status;
       update.status_source = "worklog";
-      update.postponed_to = status === "postponed" ? (postponedTo || null) : null;
+      update.postponed_to = moved ? getKstDateKey(currentStart) : null;
+      if (status === "postponed") {
+        if (!postponedTo || postponedTo <= getKstDateKey(currentStart)) {
+          return response.status(400).json({ error: "원래 수업일 이후의 연기일을 선택해주세요." });
+        }
+        const kst = new Date(Date.parse(currentStart) + 9 * 3600000);
+        const time = request.body.postponedTime || kst.toISOString().slice(11, 16);
+        if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return response.status(400).json({error:"연기 시간을 확인해주세요."});
+        const target = Date.parse(`${postponedTo}T${time}:00+09:00`);
+        const duration = Date.parse(row.ended_at) - Date.parse(row.scheduled_at);
+        update.worklog_scheduled_at = new Date(target).toISOString();
+        update.worklog_ended_at = duration > 0 ? new Date(target + duration).toISOString() : null;
+        update.worklog_override_at = updatedAt;
+        update.postponed_to = postponedTo;
+      }
     }
     if (hasOverride) {
       if (override.reset === true) {
         Object.assign(update, {
           worklog_member_name_ciphertext: "",
+          postponed_to: null,
+          ...(moved && row.status === "postponed" ? { status: "scheduled" } : {}),
           worklog_scheduled_at: null,
           worklog_ended_at: null,
           worklog_session_type: null,
@@ -296,7 +315,7 @@ async function handleUserRequest(request, response) {
         if (hasOwn(override, "scheduledAt")) {
           const nextStart = new Date(String(override.scheduledAt || ""));
           const sourceStart = new Date(row.scheduled_at);
-          if (Number.isNaN(nextStart.getTime()) || Number.isNaN(sourceStart.getTime()) || getKstDateKey(nextStart) !== getKstDateKey(sourceStart)) {
+          if (Number.isNaN(nextStart.getTime()) || Number.isNaN(sourceStart.getTime()) || getKstDateKey(nextStart) !== getKstDateKey(currentStart)) {
             return response.status(400).json({ ok: false, error: "수업 시간은 같은 날짜 안에서만 수정할 수 있습니다. 날짜 변경은 연기 기능을 사용해주세요." });
           }
           update.worklog_scheduled_at = nextStart.toISOString();
@@ -336,17 +355,21 @@ async function handleUserRequest(request, response) {
         update.worklog_override_at = updatedAt;
       }
     }
-    await supabaseRequest(`/rest/v1/dagym_pt_schedule_events?id=eq.${encodeURIComponent(id)}`, {
+    const version = request.body.expectedUpdatedAt || row.updated_at;
+    if (version && !Number.isFinite(Date.parse(version))) return response.status(400).json({ error: "수업 버전을 확인해주세요." });
+    const guard = version ? `&updated_at=eq.${encodeURIComponent(version)}` : "";
+    const saved = await supabaseRequest(`/rest/v1/dagym_pt_schedule_events?id=eq.${encodeURIComponent(id)}&active=eq.true&trainer_profile_id=eq.${encodeURIComponent(user.id)}${guard}&select=id,updated_at`, {
       method: "PATCH",
-      headers: { Prefer: "return=minimal" },
+      headers: { Prefer: "return=representation" },
       body: JSON.stringify(update),
     });
+    if (!saved?.length) return response.status(409).json({ error: "수업 정보가 변경됐습니다. 새로고침 후 다시 확인해주세요." });
     return response.status(200).json({
       ok: true,
       id,
       status: hasStatus ? status : row.status,
       postponedTo: hasStatus && status === "postponed" ? postponedTo : (row.postponed_to || ""),
-      event: serializeScheduleRow({ ...row, ...update }),
+      event: serializeScheduleRow({ ...row, ...update, updated_at: saved[0].updated_at || updatedAt }),
     });
   }
   return response.status(405).json({ ok: false, error: "지원하지 않는 요청입니다." });
@@ -401,7 +424,7 @@ module.exports = async function handler(request, response) {
   response.setHeader("Cache-Control", "no-store");
   if (["GET", "PATCH"].includes(request.method)) {
     try { return await handleUserRequest(request, response); }
-    catch (error) { return response.status(500).json({ ok: false, error: error.message || "수업일정 처리에 실패했습니다." }); }
+    catch (error) { return response.status(500).json({ ok: false, error: "수업일정 처리에 실패했습니다." }); }
   }
   if (request.method !== "POST") return response.status(405).json({ ok: false, error: "POST only" });
   if (!SERVICE_ROLE_KEY || !CONTACT_SECRET) {
@@ -428,14 +451,8 @@ module.exports = async function handler(request, response) {
 
   try {
     const profiles = await loadFitnessProfiles();
-    const existingRows = uniqueEvents.length
-      ? await supabaseRequest(`/rest/v1/dagym_pt_schedule_events?center_key=eq.${encodeURIComponent(centerKey)}&month_key=eq.${encodeURIComponent(monthKey)}&select=source_key,status,status_source,postponed_to&limit=2500`)
-      : [];
-    const existingBySource = new Map(existingRows.map((row) => [row.source_key, row]));
-    const rows = uniqueEvents.map((event) => {
-      const existing = existingBySource.get(event.sourceKey);
-      const keepWorklogStatus = existing?.status_source === "worklog";
-      return ({
+    // Never overwrite staff decisions with a snapshot taken before a simultaneous edit.
+    const rows = uniqueEvents.map((event) => ({
       center_key: centerKey,
       month_key: monthKey,
       source_key: event.sourceKey,
@@ -446,17 +463,13 @@ module.exports = async function handler(request, response) {
       scheduled_at: event.scheduledAt,
       ended_at: event.endedAt,
       session_type: event.sessionType,
-      status: keepWorklogStatus ? existing.status : event.status,
-      status_source: keepWorklogStatus ? "worklog" : "dagym",
-      postponed_to: keepWorklogStatus ? existing.postponed_to : null,
       class_label: event.classLabel,
       sync_id: syncId,
       active: true,
       source: "dagym-browser-monthly",
       source_updated_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
-      });
-    });
+    }));
     for (let index = 0; index < rows.length; index += 250) {
       await supabaseRequest("/rest/v1/dagym_pt_schedule_events?on_conflict=center_key,source_key", {
         method: "POST",
@@ -464,8 +477,20 @@ module.exports = async function handler(request, response) {
         body: JSON.stringify(rows.slice(index, index + 250)),
       });
     }
+    // New rows default to scheduled/dagym. Apply upstream changes only while still source-owned.
+    for (const status of CLASS_STATUSES) {
+      const keys = uniqueEvents.filter(event => event.status === status).map(event => event.sourceKey);
+      for (let i = 0; i < keys.length; i += 60) {
+        const batch = keys.slice(i, i + 60).join(",");
+        await supabaseRequest(`/rest/v1/dagym_pt_schedule_events?sync_id=eq.${syncId}&status_source=eq.dagym&status=neq.${status}&source_key=in.(${batch})`, {
+          method: "PATCH",
+          headers: { Prefer: "return=minimal" },
+          body: JSON.stringify({ status, updated_at: new Date().toISOString() }),
+        });
+      }
+    }
     if (complete) {
-      await supabaseRequest(`/rest/v1/dagym_pt_schedule_events?center_key=eq.${encodeURIComponent(centerKey)}&month_key=eq.${encodeURIComponent(monthKey)}&sync_id=neq.${encodeURIComponent(syncId)}&active=eq.true`, {
+      await supabaseRequest(`/rest/v1/dagym_pt_schedule_events?center_key=eq.${encodeURIComponent(centerKey)}&month_key=eq.${encodeURIComponent(monthKey)}&sync_id=neq.${encodeURIComponent(syncId)}&active=eq.true&or=(status_source.eq.dagym,status.eq.scheduled)`, {
         method: "PATCH",
         headers: { Prefer: "return=minimal" },
         body: JSON.stringify({ active: false, updated_at: new Date().toISOString() }),

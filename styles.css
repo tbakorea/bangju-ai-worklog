@@ -12862,6 +12862,21 @@ body.physical-phone-device .representative-analysis-body {
   line-height: 1.25;
 }
 
+#ptDayStrip:not([hidden]) {
+  display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; justify-content:space-between;
+  padding:8px 10px; color:#134838; background:#edf5ee; font-size:12px; line-height:1.5;
+}
+#ptDayStrip b { margin-right:4px; }
+#ptDayStrip small { flex-basis:100%; font-size:11px; color:#425d51; }
+#ptDayStrip button, [data-pt-move] button {
+  border:1px solid #bad0c3; border-radius:9px; background:white; color:#124735;
+  padding:5px 8px; min-height:32px; font-weight:700; font-size:12px;
+}
+.dagym-class-status [data-pt-move]:not([hidden]) { display:flex; flex-wrap:wrap; gap:6px; flex-basis:100%; }
+.dagym-class-status [data-pt-move] button { background:#124735; color:white; }
+#fitnessScheduleExisting .dagym-class-status { flex-wrap:wrap; max-width:100%; }
+#fitnessScheduleExisting .dagym-class-status select { min-height:40px; min-width:78px; }
+
 .dagym-class-status {
   display: inline-flex;
   align-items: center;

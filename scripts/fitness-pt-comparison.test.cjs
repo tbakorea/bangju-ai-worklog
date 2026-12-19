@@ -77,3 +77,12 @@ test('reminder API is owner-bound and read failure is never empty',async()=>{
  try{const result=await request();assert.equal(result.code,200);assert.equal(result.body.status,'empty-linked');assert.ok(calls.find(x=>x.includes('/dagym_pt_schedule_events?')).includes('trainer_profile_id=eq.'+own));fail=true;assert.equal((await request()).code,503);}
  finally{global.fetch=oldFetch;if(oldKey===undefined)delete process.env.SUPABASE_SERVICE_ROLE_KEY;else process.env.SUPABASE_SERVICE_ROLE_KEY=oldKey;}
 });
+
+test('moved sessions count only on the destination day', () => {
+  const target = '2026-11-01T16:00:00+09:00';
+  const moved = event({scheduled_at:'2026-10-31T13:00:00+09:00', worklog_scheduled_at:target});
+  assert.equal(run([moved],log()).compared,1);
+  const origin = run([event({worklog_scheduled_at:'2026-11-02T16:00:00+09:00'})],log('16:00',{sourceId:'class-a/origin',dagymStatus:'postponed'}));
+  assert.equal(origin.compared,0);
+  assert.equal(origin.exceptions[0].kind,'연기');
+});

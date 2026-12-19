@@ -13354,6 +13354,11 @@ function getDagymFitnessEmployeeByWorklogId(employeeId = "") {
 }
 
 function resolveDagymTrainerEmployeeId(row = {}) {
+  if (row.trainer_profile_id) {
+    if (row.trainer_profile_id === authState.user?.id && !isRepresentativeProfile()) return getProfileMappedEmployeeId() || "profile-user";
+    const profile = getEmployeeOptions().find(e => e.sourceProfileId === row.trainer_profile_id && isFitnessEmployeeRecord(e));
+    if (profile) return getEmployeeWorklogId(profile);
+  }
   const trainerName = normalizeDagymTrainerName(row.trainer_name);
   const directId = String(row.trainer_employee_id || "").trim();
   const directEmployee = getDagymFitnessEmployeeByWorklogId(directId);
@@ -13421,15 +13426,6 @@ function renderFitnessDagymScheduleWarning(page = getCurrentFitnessLogPage()) {
   <p><b>${escapeHtml(getEmployeeOwnLabel(context.employee))}</b>님의 ${escapeHtml(subject)} 동기화된 자료에서 본인에게 연결된 수업 일정이 확인되지 않습니다. 수업 예정이 있다면 다짐에서 시간표를 작성해주세요. 이미 등록했다면 강사 연결과 동기화를 확인해주세요.</p>`;
 }
 
-function isDagymScheduleProjectionEligible(row = {}, dateKey = getActiveDateKey(), now = new Date()) {
-  const scheduleParts = getDagymScheduleKstParts(row.scheduled_at);
-  const nowParts = getDagymScheduleKstParts(now);
-  if (!scheduleParts.dateKey || scheduleParts.dateKey !== dateKey) return false;
-  if (dateKey < nowParts.dateKey) return false;
-  if (dateKey > nowParts.dateKey) return true;
-  return timeToMinutes(scheduleParts.time) >= timeToMinutes(nowParts.time);
-}
-
 function getDagymPtScheduleItemText(row = {}) {
   const memberName = String(row.member_name || "").trim();
   const defaultLabel = row.session_type === "free" ? "무료 PT 수업" : row.session_type === "paid" ? "PT 수업" : "수업";
@@ -13441,8 +13437,8 @@ function getDagymPtScheduleItemText(row = {}) {
 }
 
 const dagymClassStatusOptions = [
-  ["scheduled", "미정"],
-  ["completed", "출석"],
+  ["scheduled", "예정"],
+  ["completed", "완료"],
   ["no-show", "노쇼"],
   ["cancelled", "취소"],
   ["postponed", "연기"],
@@ -13463,11 +13459,17 @@ function getDagymTrainerChangeTargetLabel(employeeId = "") {
 
 function renderDagymClassStatusControl(item = {}) {
   if (item.source !== "dagym-monthly-pt") return "";
+  if (item.dagymUnlinked) return "<small>강사 계정 연결 필요</small>";
+  if (item.dagymHistory || !canEditCurrentWorklog("fitness-log")) return "";
   return `<span class="dagym-class-status" data-dagym-class-id="${escapeAttr(item.sourceId || "")}">
     <select aria-label="${escapeAttr(item.memberName || "수강생")} 수업 상태">
       ${dagymClassStatusOptions.map(([value, label]) => `<option value="${value}" ${item.dagymStatus === value ? "selected" : ""}>${label}</option>`).join("")}
     </select>
-    ${item.dagymStatus === "postponed" ? `<label><span>연기일</span><input type="date" value="${escapeAttr(item.dagymPostponedTo || "")}" aria-label="연기 날짜 선택" /><em>${item.dagymPostponedTo ? formatShortDate(item.dagymPostponedTo) : "미정"}</em></label>` : ""}
+    <span data-pt-move hidden>
+      <input type="date" required min="${getNextDateKey(getActiveDateKey())}" aria-label="연기 날짜 선택">
+      <input type="time" required value="${getDagymScheduleTimeInput(item.dagymScheduledAt)}" aria-label="연기 시간 선택">
+      <button type="button">연기 저장</button>
+    </span>
     <button type="button" class="dagym-class-edit-button" data-dagym-class-edit="${escapeAttr(item.sourceId || "")}">일정 수정</button>
   </span>`;
 }
@@ -13499,36 +13501,14 @@ function getDagymClassScheduleItem(log, sourceId = "") {
   return null;
 }
 
-function relocateDagymClassItem(log, item, scheduledAt = "") {
-  const nextTime = getDagymScheduleKstParts(scheduledAt).time;
-  if (!nextTime || !log) return;
-  const current = getDagymClassScheduleItem(log, item.sourceId);
-  const currentEntry = current?.entry;
-  if (!currentEntry || currentEntry.time === nextTime) return;
-  let targetEntry = (log.schedule || []).find((entry) => entry.time === nextTime);
-  if (!targetEntry) {
-    log.manualScheduleSlots = [...new Set([...(log.manualScheduleSlots || []), nextTime])].sort((left, right) => timeToMinutes(left) - timeToMinutes(right));
-    normalizeEmployeeLogRows(log, getActiveDateKey());
-    targetEntry = (log.schedule || []).find((entry) => entry.time === nextTime);
-  }
-  if (!targetEntry) return;
-  const currentItems = normalizeScheduleEntryItems(currentEntry);
-  const targetItems = normalizeScheduleEntryItems(targetEntry);
-  const currentIndex = currentItems.indexOf(item);
-  if (currentIndex >= 0) currentItems.splice(currentIndex, 1);
-  if (!currentItems.length) currentItems.push(createScheduleItem());
-  const blankIndex = targetItems.findIndex((candidate) => !String(candidate.text || "").trim());
-  if (blankIndex >= 0) targetItems.splice(blankIndex, 1, item);
-  else targetItems.push(item);
-  syncScheduleEntryText(currentEntry);
-  syncScheduleEntryText(targetEntry);
-}
-
 function applyDagymClassEventToItem(item, event = {}) {
   if (!item || !event) return;
   const sessionType = event.session_type || item.dagymSessionType || "paid";
   Object.assign(item, {
     memberName: event.member_name ?? item.memberName ?? "",
+    dagymHistory: Boolean(event.history),
+    dagymUnlinked: !event.trainer_profile_id,
+    dagymUpdatedAt: event.updated_at || "",
     dagymStatus: event.status || item.dagymStatus || "scheduled",
     dagymPostponedTo: event.postponed_to || "",
     dagymScheduledAt: event.scheduled_at || item.dagymScheduledAt || "",
@@ -13553,64 +13533,99 @@ function applyDagymClassEventToItem(item, event = {}) {
   });
 }
 
+const pendingPtUpdates = new Set();
 async function patchDagymClass(item, log, body = {}, successMessage = "") {
-  if (!item?.sourceId || !authState.session?.access_token) return;
-  const response = await fetch("/api/dagym-monthly-schedule", {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${authState.session.access_token}` },
-    body: JSON.stringify({ id: item.sourceId, ...body }),
-  });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    showAppToast(payload.error || "수업 일정을 저장하지 못했습니다.");
+  const id = item?.sourceId;
+  const account = authState.user?.id;
+  const day = getActiveDateKey();
+  if (!id || pendingPtUpdates.has(id) || item.dagymHistory || !canEditCurrentWorklog("fitness-log") ||
+      log.employeeId !== getCurrentWorklogEmployeeId("fitness-log")) return false;
+  if (!authState.session?.access_token) {
+    showAppToast("로그인 후 다시 저장해주세요.");
     return false;
   }
-  if (payload.event) {
-    applyDagymClassEventToItem(item, payload.event);
-    relocateDagymClassItem(log, item, payload.event.scheduled_at);
-  } else if (body.status) {
-    item.dagymStatus = body.status;
-    item.dagymPostponedTo = body.status === "postponed" ? (body.postponedTo || "") : "";
+  pendingPtUpdates.add(id);
+  try {
+    const response = await fetch("/api/dagym-monthly-schedule", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + authState.session.access_token },
+      body: JSON.stringify({ id, expectedUpdatedAt: item.dagymUpdatedAt || undefined, ...body }),
+      signal: AbortSignal.timeout(15000),
+    });
+    const payload = await response.json();
+    if (account !== authState.user?.id) return false;
+    if (!response.ok || !payload.ok || payload.event?.id !== id) {
+      if (response.status === 409) await loadDagymMonthlyPtSchedules(day, { force: true });
+      showAppToast(response.status === 500 ? "저장에 실패했습니다." : payload.error || "저장 결과를 확인해주세요.");
+      return false;
+    }
+    const event = payload.event;
+    const target = getDagymScheduleKstParts(event.scheduled_at).dateKey;
+    const current = authState.dagymPtScheduleMonthCache;
+    // Invalidate concurrent GETs and refresh all cached copies, including month boundaries.
+    authState.dagymPtScheduleMonthCache = new Map(current);
+    const months = new Set([day.slice(0,7), target.slice(0,7), event.source_scheduled_at && getDagymScheduleKstParts(event.source_scheduled_at).dateKey.slice(0,7)]);
+    for (const month of months) {
+      if (!month) continue;
+      const cache = current.get(month);
+      if (!cache) continue;
+      const prior = cache.rows.find(row => row.id === id);
+      const rows = cache.rows.filter(row => row.id !== id && row.id !== id + "/origin");
+      rows.push(...projectPtMonth([{ ...prior, ...event }], month));
+      authState.dagymPtScheduleMonthCache.set(month, { ...cache, rows });
+      const anchor = month === day.slice(0,7) ? day : month === target.slice(0,7) ? target : getDagymScheduleKstParts(event.source_scheduled_at).dateKey;
+      applyDagymPtScheduleMonth(rows, anchor);
+    }
+    for (const date of new Set([day, target])) {
+      if (!current.has(date.slice(0,7))) await loadDagymMonthlyPtSchedules(date, {force:true});
+    }
+    if (account !== authState.user?.id) return false;
+    if (day === getActiveDateKey() && activeView === "fitness-log" &&
+        canEditCurrentWorklog() && getCurrentWorklogEmployeeId() === log.employeeId) saveState({fastSave:true});
+    else writeStateToLocalStorage();
+    showAppToast(successMessage || "수업을 저장했습니다.");
+    return true;
+  } catch {
+    if (account === authState.user?.id) showAppToast("저장을 확인하지 못했습니다. 시간표를 새로고침해주세요.");
+    return false;
+  } finally {
+    pendingPtUpdates.delete(id);
+    if (account === authState.user?.id && activeView === "fitness-log") {
+      renderEntries();
+      if (fitnessScheduleEditorState) renderFitnessScheduleEditor();
+    }
   }
-  authState.dagymPtScheduleMonthCache = new Map();
-  syncFitnessOpsFromSchedule(log);
-  // 수업 상태는 전용 API에 저장합니다. 대표 열람 화면에서 직원 업무일지
-  // 본문 전체를 다시 저장해 원장을 덮어쓰지 않습니다.
-  localStorage.setItem(storageKey, JSON.stringify(state));
-  renderEntries();
-  if (fitnessScheduleEditorState?.log === log) renderFitnessScheduleEditor();
-  if (successMessage) showAppToast(successMessage);
-  return true;
-}
-
-async function updateDagymClassStatus(item, log, status, postponedTo = "") {
-  return patchDagymClass(
-    item,
-    log,
-    { status, postponedTo },
-    `${item.memberName || "수강생"} 수업: ${getDagymClassStatusLabel(status)}`,
-  );
 }
 
 function bindDagymClassStatusControls(root, item, log) {
-  const sourceId = String(item.sourceId || "");
-  const control = [...(root?.querySelectorAll?.("[data-dagym-class-id]") || [])]
-    .find((node) => node.dataset.dagymClassId === sourceId);
+  const control = [...root.querySelectorAll("[data-dagym-class-id]")].find(node => node.dataset.dagymClassId === item.sourceId);
   if (!control) return;
   const select = control.querySelector("select");
-  const dateInput = control.querySelector('input[type="date"]');
-  const editButton = control.querySelector("[data-dagym-class-edit]");
-  if (select) select.onchange = () => {
-    if (!guardWorklogEdit()) return renderEntries();
-    updateDagymClassStatus(item, log, select.value, select.value === "postponed" ? (dateInput?.value || "") : "");
-  };
-  if (dateInput) dateInput.onchange = () => {
-    if (!guardWorklogEdit()) return renderEntries();
-    updateDagymClassStatus(item, log, "postponed", dateInput.value || "");
-  };
-  if (editButton) editButton.onclick = () => {
+  const form = control.querySelector("[data-pt-move]");
+  const date = form.querySelector("[type=date]");
+  const time = form.querySelector("[type=time]");
+  const submit = async body => {
     if (!guardWorklogEdit()) return;
-    openDagymClassEditor(item, log);
+    control.querySelectorAll("button,input,select").forEach(el => el.disabled = true);
+    const label = body.postponedTo ? body.postponedTo + " " + body.postponedTime + " 연기" : getDagymClassStatusLabel(body.status);
+    await patchDagymClass(item, log, body, label + " · 업무일지에 저장했습니다.");
+    if (control.isConnected) {
+      control.querySelectorAll("button,input,select").forEach(el => el.disabled = false);
+      select.value = item.dagymStatus;
+      form.hidden = true;
+    }
+  };
+  select.onchange = () => {
+    form.hidden = select.value !== "postponed";
+    if (!form.hidden) return date.focus();
+    void submit({ status: select.value });
+  };
+  form.querySelector("button").onclick = () => {
+    if (!date.reportValidity() || !time.reportValidity()) return;
+    void submit({status:"postponed", postponedTo:date.value, postponedTime:time.value});
+  };
+  control.querySelector("[data-dagym-class-edit]").onclick = () => {
+    if (guardWorklogEdit()) openDagymClassEditor(item, log);
   };
 }
 
@@ -13753,124 +13768,121 @@ async function saveDagymClassEditor({ reset = false } = {}) {
   }
 }
 
+// Keep the original booking visible as a non-billable history row.
+function projectPtMonth(rows, month) {
+  const result = [];
+  for (const row of rows) {
+    const original = row.source_scheduled_at || row.scheduled_at;
+    const from = getDagymScheduleKstParts(original).dateKey;
+    const to = getDagymScheduleKstParts(row.scheduled_at).dateKey;
+    if (!to || row.active === false) continue;
+    const moved = from && from !== to;
+    if (moved && from.startsWith(month)) {
+      result.push({ ...row, id: row.id + "/origin", scheduled_at: original,
+        status: "postponed", postponed_to: to, history: true });
+    }
+    if (to.startsWith(month)) result.push(moved && row.status === "postponed"
+      ? { ...row, status: "scheduled" } : row);
+  }
+  return result;
+}
+
 function applyDagymPtScheduleRows(rows = [], dateKey = getActiveDateKey()) {
   if (!Array.isArray(rows)) return 0;
-  const now = new Date();
-  const todayKey = getDagymScheduleKstParts(now).dateKey;
-  if (dateKey < todayKey) return 0;
-  const ownEmployeeId = getProfileMappedEmployeeId() || "profile-user";
-  const isRepresentative = isRepresentativeProfile();
-  const activeRows = rows.filter((row) => row?.active !== false);
-  const rowsForDate = activeRows.filter((row) => getDagymScheduleKstParts(row.scheduled_at).dateKey === dateKey);
-  const rowsByEmployee = new Map();
-  rowsForDate.forEach((row) => {
-    const employeeId = resolveDagymTrainerEmployeeId(row);
-    if (!employeeId || (!isRepresentative && employeeId !== ownEmployeeId)) return;
-    rowsByEmployee.set(employeeId, [...(rowsByEmployee.get(employeeId) || []), row]);
-  });
-
+  const now = getDagymScheduleKstParts(new Date());
+  const own = getProfileMappedEmployeeId() || "profile-user";
+  const representative = isRepresentativeProfile();
+  const grouped = new Map();
+  for (const row of rows) {
+    if (!row || row.active === false || getDagymScheduleKstParts(row.scheduled_at).dateKey !== dateKey) continue;
+    const id = resolveDagymTrainerEmployeeId(row);
+    const sourceId = String(row.id || row.source_key || "");
+    if (!id || !sourceId || (!representative && (id !== own ||
+        (row.trainer_profile_id && row.trainer_profile_id !== authState.user?.id)))) continue;
+    if (!grouped.has(id)) grouped.set(id, new Map());
+    grouped.get(id).set(sourceId, row);
+  }
+  const targets = representative ? new Set([...grouped.keys(), ...Object.keys(state.employeeLogs?.[dateKey] || {})]) : [own];
   let changed = 0;
-  const targetEmployeeIds = isRepresentative
-    ? [...new Set([...rowsByEmployee.keys(), ...getFitnessCenterEmployees().map((employee) => getEmployeeWorklogId(employee)).filter(Boolean)])]
-    : [ownEmployeeId];
-  targetEmployeeIds.forEach((employeeId) => {
-    const employee = findEmployeeRecordById(employeeId);
-    if (!employee || !isFitnessEmployeeRecord(employee)) return;
-    const scheduledRows = rowsByEmployee.get(employeeId) || [];
-    const validSourceIds = new Set(scheduledRows.map((row) => String(row.id || row.source_key || "")).filter(Boolean));
-    const log = getEmployeeLogForDate(employeeId, dateKey);
-    log.schedule.forEach((entry) => {
-      normalizeScheduleEntryItems(entry);
-      const before = entry.items.length;
-      const isElapsedTodaySlot = dateKey === todayKey && timeToMinutes(entry.time) < timeToMinutes(getDagymScheduleKstParts(now).time);
-      entry.items = entry.items.filter((item) => item.source !== "dagym-monthly-pt" || isElapsedTodaySlot || validSourceIds.has(String(item.sourceId || "")));
-      if (!entry.items.length) entry.items.push(createScheduleItem());
-      if (entry.items.length !== before) {
-        syncScheduleEntryText(entry);
-        changed += 1;
+  for (const id of targets) {
+    const employee = findEmployeeRecordById(id);
+    if (!employee || !isFitnessEmployeeRecord(employee)) continue;
+    const events = grouped.get(id) || new Map();
+    if (!events.size && !state.employeeLogs?.[dateKey]?.[id]) continue;
+    if (dateKey < now.dateKey && !state.employeeLogs?.[dateKey]?.[id]) continue;
+    const log = getEmployeeLogForDate(id, dateKey);
+    const existingIds = new Set(log.schedule.flatMap(entry => normalizeScheduleEntryItems(entry)).map(item => item.sourceId));
+    if (dateKey < now.dateKey) {
+      // Closed diaries never receive newly inferred attendance or bookings.
+      for (const key of events.keys()) {
+        if (!existingIds.has(key) && !existingIds.has(key.replace(/\/origin$/, ""))) events.delete(key);
       }
-    });
-    scheduledRows.forEach((row) => {
-      const sourceId = String(row.id || row.source_key || "");
-      const { time } = getDagymScheduleKstParts(row.scheduled_at);
-      if (!sourceId || !time) return;
-      const existingEntry = log.schedule.find((entry) => {
-        normalizeScheduleEntryItems(entry);
-        return entry.items.some((item) => item.source === "dagym-monthly-pt" && String(item.sourceId || "") === sourceId);
-      });
-      const isUpcoming = isDagymScheduleProjectionEligible(row, dateKey, now);
-      // 지나간 수업은 새로 만들지 않되, 이미 예정표에 들어간 수업의
-      // 출석·노쇼·취소 상태는 마감 집계를 위해 계속 갱신합니다.
-      if (!isUpcoming && !existingEntry) return;
-      if (!log.schedule.some((entry) => entry.time === time)) {
-        if (!isUpcoming) return;
-        log.manualScheduleSlots = [...new Set([...(log.manualScheduleSlots || []), time])].sort((a, b) => timeToMinutes(a) - timeToMinutes(b));
-        normalizeEmployeeLogRows(log, dateKey);
-      }
-      if (existingEntry && existingEntry.time !== time) {
-        const existingSourceItem = normalizeScheduleEntryItems(existingEntry)
-          .find((item) => item.source === "dagym-monthly-pt" && String(item.sourceId || "") === sourceId);
-        if (existingSourceItem) {
-          applyDagymClassEventToItem(existingSourceItem, row);
-          relocateDagymClassItem(log, existingSourceItem, row.scheduled_at);
+    }
+    const missing = [...events.values()].map(row => getDagymScheduleKstParts(row.scheduled_at).time)
+      .filter(time => time && !log.schedule.some(entry => entry.time === time));
+    if (missing.length) {
+      log.manualScheduleSlots = [...new Set([...(log.manualScheduleSlots || []), ...missing])];
+      normalizeEmployeeLogRows(log, dateKey);
+    }
+    // Reconcile by immutable event ID, never by member name or time alone.
+    const known = new Set(events.keys());
+    for (const entry of log.schedule) {
+      const items = normalizeScheduleEntryItems(entry);
+      for (let i = items.length - 1; i >= 0; i--) {
+        const item = items[i];
+        if (item.source !== "dagym-monthly-pt") continue;
+        const row = events.get(item.sourceId);
+        const elapsed = dateKey < now.dateKey || (dateKey === now.dateKey && entry.time <= now.time);
+        const replaced = known.has(item.sourceId) || known.has(item.sourceId + "/origin") || known.has(item.sourceId.replace(/\/origin$/, ""));
+        if (!row && !replaced && (elapsed || ["completed","no-show","cancelled"].includes(item.dagymStatus))) continue;
+        if (!row || getDagymScheduleKstParts(row.scheduled_at).time !== entry.time) {
+          items.splice(i, 1);
+          changed++;
+          continue;
         }
+        const before = JSON.stringify(item);
+        applyDagymClassEventToItem(item, row);
+        if (before !== JSON.stringify(item)) changed++;
+        events.delete(item.sourceId);
       }
-      const entry = log.schedule.find((item) => item.time === time) || existingEntry;
-      if (!entry) return;
-      normalizeScheduleEntryItems(entry);
-      const type = row.session_type === "free" ? "무료PT" : row.session_type === "paid" ? "유료PT" : "업무";
-      const text = getDagymPtScheduleItemText(row);
-      const existing = entry.items.find((item) => item.source === "dagym-monthly-pt" && String(item.sourceId || "") === sourceId);
-      if (existing) {
-        if (existing.text !== text || existing.type !== type || existing.dagymStatus !== row.status || existing.dagymPostponedTo !== row.postponed_to || existing.dagymScheduledAt !== row.scheduled_at || existing.dagymSessionType !== row.session_type || existing.dagymClassLabel !== row.class_label || existing.memberName !== (row.member_name || "")) {
-          applyDagymClassEventToItem(existing, row);
-          changed += 1;
-        }
-      } else {
-        const blankIndex = entry.items.findIndex((item) => !String(item.text || "").trim());
-        const importedItem = {
-          ...createScheduleItem(text, type),
-          source: "dagym-monthly-pt",
-          sourceId,
-          autoImported: true,
-          memberName: row.member_name || "",
-          dagymStatus: row.status,
-          dagymPostponedTo: row.postponed_to || "",
-          dagymScheduledAt: row.scheduled_at || "",
-          dagymSourceScheduledAt: row.source_scheduled_at || row.scheduled_at || "",
-          dagymSessionType: row.session_type || "paid",
-          dagymSourceSessionType: row.source_session_type || row.session_type || "paid",
-          dagymClassLabel: row.class_label || "PT 수업",
-          dagymSourceClassLabel: row.source_class_label || row.class_label || "PT 수업",
-          dagymSourceMemberName: row.source_member_name || row.member_name || "",
-          dagymNote: row.worklog_note || "",
-          dagymTrainerChangeEmployeeId: row.trainer_change_employee_id || "",
-          dagymTrainerChangeStatus: row.trainer_change_status || "none",
-          dagymTrainerChangeRequestedAt: row.trainer_change_requested_at || "",
-          dagymHasWorklogOverride: Boolean(row.has_worklog_override),
-          importedAt: row.source_updated_at || row.updated_at || "",
-        };
-        if (blankIndex >= 0) entry.items.splice(blankIndex, 1, importedItem);
-        else entry.items.push(importedItem);
-        changed += 1;
-      }
+      if (!items.length) items.push(createScheduleItem());
       syncScheduleEntryText(entry);
-    });
+    }
+    for (const [sourceId, row] of events) {
+      const time = getDagymScheduleKstParts(row.scheduled_at).time;
+      const entry = log.schedule.find(slot => slot.time === time);
+      if (!entry) continue;
+      const item = { ...createScheduleItem(), source: "dagym-monthly-pt", sourceId, autoImported: true };
+      applyDagymClassEventToItem(item, row);
+      const blank = entry.items.findIndex(slot => !slot.source && !slot.text?.trim());
+      if (blank < 0) entry.items.push(item);
+      else entry.items[blank] = item;
+      syncScheduleEntryText(entry);
+      changed++;
+    }
     syncFitnessOpsFromSchedule(log);
-  });
+  }
   return changed;
 }
 
 function applyDagymPtScheduleMonth(rows = [], anchorDateKey = getActiveDateKey()) {
   if (!Array.isArray(rows)) return 0;
-  const todayKey = getDagymScheduleKstParts(new Date()).dateKey;
-  const monthKey = String(anchorDateKey || "").slice(0, 7);
-  const futureDateKeys = [...new Set(rows
-    .filter((row) => row?.active !== false)
-    .map((row) => getDagymScheduleKstParts(row.scheduled_at).dateKey)
-    .filter((dateKey) => dateKey && dateKey >= todayKey && dateKey.startsWith(`${monthKey}-`)))]
-    .sort();
-  return futureDateKeys.reduce((total, dateKey) => total + applyDagymPtScheduleRows(rows, dateKey), 0);
+  const today = getDagymScheduleKstParts(new Date()).dateKey;
+  const month = anchorDateKey.slice(0, 7);
+  const dates = new Map([[anchorDateKey, []]]);
+  for (const row of rows) {
+    const date = getDagymScheduleKstParts(row.scheduled_at).dateKey;
+    if (!date.startsWith(month) || (date < today && date !== anchorDateKey)) continue;
+    if (!dates.has(date)) dates.set(date, []);
+    dates.get(date).push(row);
+  }
+  for (const date of Object.keys(state.employeeLogs || {})) {
+    if (date.startsWith(month) && date >= today && !dates.has(date) &&
+      Object.values(state.employeeLogs[date] || {}).some(log => log?.schedule?.some(e => e?.items?.some(i => i?.source === "dagym-monthly-pt")))) dates.set(date, []);
+  }
+  let changed = 0;
+  for (const [date, events] of dates) changed += applyDagymPtScheduleRows(events, date);
+  return changed;
 }
 
 async function loadDagymMonthlyPtSchedules(dateKey = getActiveDateKey(), options = {}) {
@@ -13885,23 +13897,25 @@ async function loadDagymMonthlyPtSchedules(dateKey = getActiveDateKey(), options
   if (!rows) {
     const accessToken = authState.session?.access_token || "";
     if (!accessToken) return [];
+    const bucket = authState.dagymPtScheduleMonthCache;
+    const account = authState.user.id;
     const response = await fetch(`/api/dagym-monthly-schedule?monthKey=${encodeURIComponent(monthKey)}`, {
       headers: { Authorization: `Bearer ${accessToken}` },
-      cache: "no-store",
-    });
+      cache: "no-store", signal: AbortSignal.timeout(15000),
+    }).catch(() => null);
+    if (!response) return [];
     const payload = await response.json().catch(() => ({}));
-    if (!response.ok) {
+    if (account !== authState.user?.id || bucket !== authState.dagymPtScheduleMonthCache || bucket.get(monthKey) !== cached) return [];
+    if (!response.ok || !Array.isArray(payload.rows)) {
       if (!/dagym_pt_schedule_events|schema cache|PGRST205|42P01/i.test(String(payload.error || ""))) renderAuthStatus(`다짐 월간 수업일정 불러오기 대기: ${payload.error || response.status}`);
       return [];
     }
-    rows = payload.rows || [];
-    authState.dagymPtScheduleMonthCache.set(monthKey, { rows, loadedAt: Date.now() });
+    rows = projectPtMonth(payload.rows, monthKey);
+    authState.dagymPtScheduleMonthCache.set(monthKey, { rows, loadedAt: Date.now(), anchor: dateKey });
   }
-  // 월간 다짐 시간표를 한 번 불러오면 오늘의 남은 수업과 미래 수업을
-  // 강사별 업무일지에 미리 배치합니다. 과거 날짜와 지난 시간은
-  // applyDagymPtScheduleRows에서 다시 차단합니다.
+  authState.dagymPtScheduleMonthCache.get(monthKey).anchor = dateKey;
   const changed = applyDagymPtScheduleMonth(rows, dateKey);
-  if (changed) localStorage.setItem(storageKey, JSON.stringify(state));
+  if (changed) writeStateToLocalStorage();
   return rows;
 }
 
@@ -14442,7 +14456,7 @@ async function refreshVisibleStaffWorklogsForActiveDate(options = {}) {
       const cached = authState.dagymPtScheduleMonthCache.get(monthKey);
       const cacheExpired = !cached || Date.now() - Number(cached.loadedAt || 0) >= 5 * 60 * 1000;
       // 직원 원장 변경이나 월간 시간표 캐시 만료 때만 다시 투사합니다.
-      refreshedSchedule = Boolean(worklogsChanged || options.forceDagym || cacheExpired);
+      refreshedSchedule = Boolean(worklogsChanged || options.forceDagym || cacheExpired || cached?.anchor !== dateKey);
       if (refreshedSchedule) await loadDagymMonthlyPtSchedules(dateKey, { force: Boolean(options.forceDagym) });
     }
     if (activeView === "worklog-overview" && worklogsChanged) await loadRepresentativeCoachingFollowups(dateKey);
@@ -14536,7 +14550,7 @@ async function refreshCoworkerWorklogsForActiveDate(options = {}) {
     let refreshedSchedule = false;
     if (activeView === "fitness-log") {
       const cached = authState.dagymPtScheduleMonthCache.get(dateKey.slice(0, 7));
-      refreshedSchedule = Boolean(worklogsChanged || !cached || Date.now() - Number(cached.loadedAt || 0) >= 5 * 60 * 1000);
+      refreshedSchedule = Boolean(worklogsChanged || !cached || cached.anchor !== dateKey || Date.now() - Number(cached.loadedAt || 0) >= 5 * 60 * 1000);
       if (refreshedSchedule) await loadDagymMonthlyPtSchedules(dateKey);
     }
     if (["control", "executive"].includes(activeView) && canAccessControlTower()) {
@@ -15389,6 +15403,36 @@ function renderWorklogToday(log = getSelectedLog()) {
   renderSmartNextAction("worklog", log);
 }
 
+function renderPtDayStrip(log) {
+  const panel = document.getElementById("ptDayStrip");
+  if (!panel) return;
+  const page = getCurrentFitnessLogPage();
+  panel.hidden = page?.type !== "employee" || !isDagymScheduleReminderTrainer(page.employee) ||
+    (!isRepresentativeProfile() && page.id !== getProfileMappedEmployeeId());
+  if (panel.hidden) return;
+  const day = getActiveDateKey();
+  const items = log.schedule.flatMap(entry => normalizeScheduleEntryItems(entry)).filter(item => item.source === "dagym-monthly-pt");
+  const count = status => items.filter(item => item.dagymStatus === status).length;
+  const cache = authState.dagymPtScheduleMonthCache.get(day.slice(0,7));
+  const label = !cache ? "연결 확인 필요" : count("scheduled") + "건 예정 · " + count("completed") + "건 완료";
+  panel.innerHTML = `<div><b>다짐 PT</b> <span>${label}</span></div>
+    <button type="button" aria-label="다짐 수업 원장 새로고침">↻ 새로고침</button>
+    ${items.length && canEditCurrentWorklog("fitness-log") ? "<small>수업 시간을 눌러 완료·취소·연기를 기록하세요.</small>" : ""}`;
+  panel.querySelector("button").onclick = async event => {
+    event.currentTarget.disabled = true;
+    const before = authState.dagymPtScheduleMonthCache.get(day.slice(0,7));
+    try {
+      await loadDagymMonthlyPtSchedules(day, {force:true});
+    } finally {
+      if (activeView === "fitness-log" && day === getActiveDateKey()) {
+        renderEntries();
+        showAppToast(before === authState.dagymPtScheduleMonthCache.get(day.slice(0,7))
+          ? "새로고침에 실패해 기존 일정을 유지합니다." : "앱에 수집된 다짐 시간표를 확인했습니다.");
+      }
+    }
+  };
+}
+
 function renderFitnessWorklog(log = getSelectedLog()) {
   const page = getCurrentFitnessLogPage();
   const isCenter = page?.type === "center";
@@ -15436,6 +15480,7 @@ function renderFitnessWorklog(log = getSelectedLog()) {
   if (isCenter) { renderSmartNextAction("fitness"); return; }
   renderFitnessTaskBoard(log);
   renderFitnessAppointments(log);
+  renderPtDayStrip(log);
   renderFitnessOperations(log);
   renderSmartNextAction("fitness", log);
   applyFitnessLogPermissionState();
@@ -19964,7 +20009,8 @@ function formatScheduleItemInline(item) {
   const requestLabel = getDagymTrainerChangeStatusLabel(item.dagymTrainerChangeStatus);
   const requestTarget = getDagymTrainerChangeTargetLabel(item.dagymTrainerChangeEmployeeId);
   const request = requestLabel ? ` · ${requestLabel}${requestTarget ? `(${requestTarget})` : ""}` : "";
-  return `${base} · ${getDagymClassStatusLabel(item.dagymStatus)}${request}`;
+  const moved = item.dagymHistory ? " → " + item.dagymPostponedTo : "";
+  return `${base} · ${getDagymClassStatusLabel(item.dagymStatus)}${moved}${request}`;
 }
 
 function formatScheduleItemWithType(item) {
@@ -20025,7 +20071,7 @@ function renderFitnessAppointments(log) {
   if (!list) return;
   list.innerHTML = "";
   (log.schedule || []).forEach((entry, index) => {
-    if (index > 0 && log.schedule[index - 1]?.mergeDown) return;
+    if (index > 0 && log.schedule[index - 1]?.mergeDown && !entry.items?.some(i => i.source === "dagym-monthly-pt")) return;
     list.appendChild(renderFitnessAppointmentRow(entry, log));
   });
 }
@@ -20033,7 +20079,7 @@ function renderFitnessAppointments(log) {
 function renderFitnessAppointmentRow(entry, log) {
   const items = normalizeScheduleEntryItems(entry);
   const filledItems = items.filter((item) => String(item.text || "").trim());
-  const value = getScheduleEntryText(entry);
+  const value = filledItems.map(formatScheduleItemInline).join(" / ");
   const row = document.createElement("div");
   row.dataset.scheduleTime = entry.time;
   row.className = `appointment-row multi-appointment-row fitness-appointment-row ${value.trim() ? "is-filled" : ""} ${isCurrentScheduleSlot(entry, log) ? "is-current" : ""}`;
@@ -20363,6 +20409,7 @@ function rerenderScheduleAfterFitnessEdit(log) {
   renderWorklogSummary(log);
   renderWorklogAppointments(log);
   renderFitnessAppointments(log);
+  renderPtDayStrip(log);
   renderFitnessOperations(log);
   renderFitnessDashboard();
   renderTodayContext();

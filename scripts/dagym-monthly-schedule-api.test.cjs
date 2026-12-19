@@ -109,7 +109,7 @@ test("worklog can store a PT timetable correction without replacing the DaGym so
         }]),
       };
     }
-    return { ok: true, text: async () => "" };
+    return { ok: true, text: async () => JSON.stringify([{id:"11111111-1111-4111-8111-111111111111"}]) };
   };
 
   const response = responseRecorder();
@@ -139,4 +139,52 @@ test("worklog can store a PT timetable correction without replacing the DaGym so
   assert.equal(update.worklog_session_type, "free");
   assert.equal(update.scheduled_at, undefined);
   assert.equal(update.session_type, undefined);
+});
+
+test("trainer ownership, version conflicts, year rollover and paged lookup", async () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  const row = {id, trainer_profile_id:"other", scheduled_at:"2026-12-31T01:00:00Z",
+    ended_at:"2026-12-31T01:50:00Z", status:"scheduled", updated_at:"2026-12-01T00:00:00Z"};
+  let conflict = false;
+  const patches = [], pages = [];
+  global.fetch = async (url, options = {}) => {
+    if (url.includes("/auth/v1/user")) return {ok:true,json:async()=>({id:"trainer"})};
+    if (url.includes("/profiles")) return {ok:true,json:async()=>[{
+      id:"trainer",role:"트레이너",workplace:"비욘드 피트니스",approval_status:"approved"
+    }]};
+    if (options.method === "PATCH") {
+      patches.push({url, body:JSON.parse(options.body)});
+      if (!conflict) Object.assign(row, patches.at(-1).body);
+      return {ok:true,text:async()=>JSON.stringify(conflict ? [] : [row])};
+    }
+    if (url.includes("offset=")) {
+      pages.push(url);
+      return {ok:true,text:async()=>JSON.stringify(Array(pages.length===1?500:1).fill(row))};
+    }
+    return {ok:true,text:async()=>JSON.stringify([row])};
+  };
+  async function call(body) {
+    const res = responseRecorder();
+    await handler({method:body?"PATCH":"GET",headers:{authorization:"Bearer test"},query:{monthKey:"2027-01"},body},res);
+    return res;
+  }
+  const move = {id,status:"postponed",postponedTo:"2027-01-01",postponedTime:"14:15"};
+  assert.equal((await call(move)).statusCode,403);
+  row.trainer_profile_id="trainer";
+  for (const postponedTo of ["2027-02-29","2026-12-31",""]) {
+    assert.equal((await call({...move,postponedTo})).statusCode,400);
+  }
+  assert.equal(patches.length,0);
+  conflict=true;
+  assert.equal((await call(move)).statusCode,409);
+  conflict=false;
+  assert.equal((await call(move)).statusCode,200);
+  assert.match(patches[0].url,/updated_at=eq/);
+  assert.equal(row.worklog_scheduled_at,"2027-01-01T05:15:00.000Z");
+  assert.equal(row.worklog_ended_at,"2027-01-01T06:05:00.000Z");
+  assert.equal((await call({id,status:"completed"})).body.event.status,"completed");
+  assert.equal(row.postponed_to,"2027-01-01");
+  assert.equal(row.scheduled_at,"2026-12-31T01:00:00Z");
+  assert.equal((await call()).body.rows.length,501);
+  assert.match(pages[1],/postponed_to.gte.2027-01-01.*trainer_profile_id=eq.trainer.*offset=500/);
 });
