@@ -1970,7 +1970,7 @@ function normalizeEmployeeLogRows(log, dateKey = getActiveDateKey()) {
       task.status ||= "예정";
     }
     normalizeWorklogTaskState(task);
-    task.text ||= "";
+    task.text = String(task.text ?? "");
     task.delegate ||= "";
     task.delegatedToId ||= "";
     task.delegationId ||= "";
@@ -15396,10 +15396,10 @@ function renderRevenueRecovery(scope, log) {
 }
 
 function renderWorklogToday(log = getSelectedLog()) {
+  renderWorklogAppointments(log);
   renderRevenueRecovery("worklog", log);
   renderWorklogSummary(log);
   renderWorklogTaskBoard(log);
-  renderWorklogAppointments(log);
   renderSmartNextAction("worklog", log);
 }
 
@@ -15478,8 +15478,8 @@ function renderFitnessWorklog(log = getSelectedLog()) {
   renderRepresentativeEmployeeAnalysis("fitness-log");
   applyFitnessLogPermissionState();
   if (isCenter) { renderSmartNextAction("fitness"); return; }
-  renderFitnessTaskBoard(log);
   renderFitnessAppointments(log);
+  renderFitnessTaskBoard(log);
   renderPtDayStrip(log);
   renderFitnessOperations(log);
   renderSmartNextAction("fitness", log);
@@ -19326,7 +19326,7 @@ function isFitnessGuidanceTaskForDate(task, sourceDateKey, dateKey, logs = {}) {
   if (task.postponedFrom) return true;
   if (!task.guidanceId && !/^\[전일 다짐(?: 미션)?\]/.test(String(task.text || ""))) return true;
   const savedItem = task.guidanceId && Object.entries(state.fitnessDailyGuidance || {})
-    .find(([, items]) => (items || []).some((item) => item.id === task.guidanceId));
+    .find(([, items]) => Array.isArray(items) && items.some((item) => item?.id === task.guidanceId));
   let assignmentDate = task.guidanceDateKey || savedItem?.[0]
     || String(task.guidanceId || "").match(/^dagym-guidance:(\d{4}-\d{2}-\d{2}):/)?.[1];
   if (!assignmentDate && isWorklogDateKey(task.guidanceSourceDateKey)) {
@@ -19339,6 +19339,16 @@ function isFitnessGuidanceTaskForDate(task, sourceDateKey, dateKey, logs = {}) {
   return assignmentDate === dateKey;
 }
 
+// Historical logs can arrive before their own day has been normalized.
+// Preserve original indexes for carryover keys and avoid rewriting prior days.
+function worklogTaskRows(log) {
+  return Array.isArray(log?.tasks) ? log.tasks : [];
+}
+
+function isWorklogTaskRow(task) {
+  return task && typeof task === "object" && !Array.isArray(task);
+}
+
 function getEmployeeWorklogTaskRefs(employee = {}, dateKey = getActiveDateKey(), log = {}) {
   const activeDateKey = String(dateKey || getActiveDateKey());
   const employeeId = String(log?.employeeId || getEmployeeWorklogId(employee) || "").trim();
@@ -19349,7 +19359,8 @@ function getEmployeeWorklogTaskRefs(employee = {}, dateKey = getActiveDateKey(),
   const latestByLineage = new Map();
   Object.keys(logs).sort().forEach((sourceDateKey) => {
     const sourceLog = logs[sourceDateKey];
-    (sourceLog?.tasks || []).forEach((task, index) => {
+    worklogTaskRows(sourceLog).forEach((task, index) => {
+      if (!isWorklogTaskRow(task)) return;
       if (sourceDateKey !== activeDateKey && !isActiveTask(task)) return;
       const lineage = getEmployeeWorklogTaskLineage(task, sourceDateKey, index, logs);
       const ref = { task, index, log: sourceLog, sourceDateKey,
@@ -19395,15 +19406,16 @@ function getEmployeeWorklogTaskLineage(task = {}, dateKey = "", index = 0, logs 
   const parentDate = fork.slice(0, separator);
   if (parentDate >= dateKey) return { key: ownKey, terminalAncestor: false };
   const parentId = fork.slice(separator + 1);
-  let parentIndex = (logs[parentDate]?.tasks || []).findIndex((item, i) => (
+  const parents = worklogTaskRows(logs[parentDate]);
+  let parentIndex = parents.findIndex((item, i) => isWorklogTaskRow(item) && (
     String(item.id || `task-${parentDate}-${i}`) === parentId
   ));
   if (parentIndex < 0) {
     // Older clients generated a random ID on every hydration without saving
     // the source. Repair only an explicitly linked date with one exact match;
     // never collapse unrelated same-text tasks with no carryover metadata.
-    const matches = (logs[parentDate]?.tasks || []).map((item, i) => ({ item, i }))
-      .filter(({ item }) => String(item.text || "").trim() === String(task.text || "").trim()
+    const matches = parents.map((item, i) => ({ item, i }))
+      .filter(({ item }) => isWorklogTaskRow(item) && String(item.text || "").trim() === String(task.text || "").trim()
         && String(item.priority || "?") === String(task.priority || "?"));
     if (matches.length === 1) parentIndex = matches[0].i;
   }
@@ -19465,7 +19477,7 @@ function materializeWorklogCarryover(ref, currentLog) {
 }
 
 function isActiveTask(task) {
-  return Boolean(task.text?.trim() || task.done || !["예정", "미완료"].includes(task.status || "미완료"));
+  return isWorklogTaskRow(task) && Boolean(String(task.text ?? "").trim() || task.done || !["예정", "미완료"].includes(task.status || "미완료"));
 }
 
 function getPrioritySortValue(priority = "?") {
@@ -20051,9 +20063,18 @@ function renderScheduleTypeOptions(selected = "업무") {
   return scheduleTypeOptions.map((value) => `<option value="${escapeAttr(value)}" ${value === normalizedSelected ? "selected" : ""}>${escapeHtml(formatScheduleTypeLabel(value))}</option>`).join("");
 }
 
+function showEmptySchedule(list, view) {
+  const hint = document.createElement("p");
+  hint.textContent = canEditCurrentWorklog(view)
+    ? "표시할 시간이 없습니다. 근무시간을 확인하거나 +시간으로 일정을 추가하세요."
+    : "표시할 일정이 없습니다.";
+  list.replaceChildren(hint);
+}
+
 function renderWorklogAppointments(log) {
   normalizeWorklogSchedule(log, getActiveDateKey());
   const list = document.getElementById("worklogAppointmentList");
+  if (!log.schedule.length) return showEmptySchedule(list, activeView);
   list.innerHTML = "";
   (log.schedule || []).forEach((entry, index) => {
     if (index > 0 && log.schedule[index - 1]?.mergeDown) return;
@@ -20069,6 +20090,7 @@ function renderFitnessAppointments(log) {
   normalizeWorklogSchedule(log, getActiveDateKey());
   const list = document.getElementById("fitnessAppointmentList");
   if (!list) return;
+  if (!log.schedule.length) return showEmptySchedule(list, "fitness-log");
   list.innerHTML = "";
   (log.schedule || []).forEach((entry, index) => {
     if (index > 0 && log.schedule[index - 1]?.mergeDown && !entry.items?.some(i => i.source === "dagym-monthly-pt")) return;
