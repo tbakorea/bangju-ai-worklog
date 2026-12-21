@@ -1,3 +1,5 @@
+let localSnapshotFailed = false;
+let localWarningShown = false;
 const storageKey = "beyond-worklog-state-v1";
 const remoteSaveOutboxStorageKey = "beyond-worklog-remote-save-outbox-v1";
 // A tiny, current-worklog draft is written immediately while the full state is
@@ -1050,13 +1052,19 @@ function resetStartupDateToToday() {
   state.fitnessCenterMonthSourceDateKey = todayKey;
 }
 
-function restoreTodayAfterAppResume() {
+function restoreTodayAfterAppResume(reopened = false) {
   const liveTodayKey = formatDateKey(new Date());
   const needsReset = todayKey !== liveTodayKey || state.selectedDateKey !== liveTodayKey;
-  if (!needsReset) return;
+  const restoreOwn = authState.user && isProfileApproved() && !isRepresentativeProfile()
+    && isWorklogEditView() && (needsReset || reopened);
+  if (!needsReset && !restoreOwn) return;
+  if (restoreOwn) {
+    switchView("worklog", { openDiary: true });
+    return;
+  }
   resetStartupDateToToday();
   normalizeState();
-  localStorage.setItem(storageKey, JSON.stringify(state));
+  persistWorklogSnapshot();
   renderAll();
   if (authState.user) loadRemoteWorklogForActiveDate();
 }
@@ -2047,7 +2055,9 @@ function setWorklogSaveStatus(status = "saved") {
   if (!node) return;
   const acknowledgedAt = getRemoteSaveAcknowledgedAt();
   const acknowledgedTime = formatWorklogSyncTime(acknowledgedAt);
+  if (localSnapshotFailed) status = "storageFull";
   const labelByStatus = {
+    storageFull: "기기 저장 실패",
     saving: "저장 중",
     local: "기기에 저장됨",
     queued: "동기화 대기",
@@ -2059,6 +2069,10 @@ function setWorklogSaveStatus(status = "saved") {
   const shouldShow = Boolean(authState.user && isWorklogEditView() && canEditCurrentWorklog());
   node.hidden = !shouldShow;
   if (!shouldShow) return;
+  if (status === "storageFull" && !localWarningShown) {
+    localWarningShown = true;
+    showAppToast("브라우저 저장 공간이 부족합니다. 창을 닫기 전에 입력 내용을 따로 복사해 두세요.", 9000);
+  }
   node.textContent = labelByStatus[status] || labelByStatus.saved;
   node.dataset.saveStatus = Object.prototype.hasOwnProperty.call(labelByStatus, status) ? status : "saved";
   node.title = status === "saved" && acknowledgedAt
@@ -2267,12 +2281,29 @@ function removeRemoteSnapshotFromOutbox(dateKey = getActiveDateKey(), organizati
   writeRemoteSaveOutbox(outbox);
 }
 
+// Keep the last successful snapshot and let remote synchronization continue.
+function tryStoreLocalValue(key, value) {
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch (error) {
+    if (error?.name !== "QuotaExceededError") throw error;
+    return false;
+  }
+}
+
+function persistWorklogSnapshot() {
+  localSnapshotFailed = !tryStoreLocalValue(storageKey, JSON.stringify(state));
+  if (localSnapshotFailed) setWorklogSaveStatus("storageFull");
+  else localWarningShown = false;
+  return !localSnapshotFailed;
+}
+
 function writeStateToLocalStorage() {
   recordActiveCorrectionAudits();
   // Saving a read-only coworker selection must not jump back to the signed-in employee.
   normalizeProfilePlacementForAuth({ resetSelection: false });
-  localStorage.setItem(storageKey, JSON.stringify(state));
-  setWorklogSaveStatus("local");
+  if (persistWorklogSnapshot()) setWorklogSaveStatus("local");
 }
 
 function flushDeferredStateSave({ write = true } = {}) {
@@ -5158,7 +5189,7 @@ function renderResponsiveMode() {
   const layoutMode = isLandscapeFlow ? "wide" : (isPhoneFlow || viewMode === "ceo" ? "phone" : "wide");
   const isUltraDenseLandscape = isLandscapeFlow && (viewportHeight <= 720 || viewportWidth >= 1800);
   const isDenseLandscape = isLandscapeFlow && (isUltraDenseLandscape || viewportHeight <= 900 || viewportWidth >= 1280);
-  localStorage.setItem(layoutModeStorageKey, layoutMode);
+  tryStoreLocalValue(layoutModeStorageKey, layoutMode);
   document.body.dataset.deviceMode = mode;
   document.body.dataset.layoutMode = layoutMode;
   document.body.dataset.responsiveFlow = isLandscapeFlow ? "landscape" : "portrait";
@@ -5218,8 +5249,8 @@ function applyGlobalViewMode() {
 function toggleGlobalViewMode() {
   if (isPhysicalPhoneLayout()) return;
   const nextMode = getGlobalViewMode() === "ceo" ? "classic" : "ceo";
-  localStorage.setItem(globalViewModeStorageKey, nextMode);
-  localStorage.setItem(layoutModeStorageKey, nextMode === "ceo" ? "phone" : "wide");
+  tryStoreLocalValue(globalViewModeStorageKey, nextMode);
+  tryStoreLocalValue(layoutModeStorageKey, nextMode === "ceo" ? "phone" : "wide");
   resetMobileDayFocusToSplit({ blur: true });
   renderResponsiveMode();
 }
@@ -12460,7 +12491,7 @@ function executeGlobalCommandItem(item) {
     return;
   }
   if (item.view === "settings") renderProfileForm();
-  switchView(item.view || "worklog");
+  switchView(item.view || "worklog", { openDiary: true });
 }
 
 function clearAuthRuntimeState() {
@@ -13230,14 +13261,8 @@ async function loadRemoteWorklogForActiveDate() {
       // date-scoped so another day's pending retry never makes this log look stale.
       markRemoteSaveAcknowledged(key, data.updated_at || new Date().toISOString());
       state.backupSettings = { ...(state.backupSettings || {}), ...(data.state.backupSettings || {}) };
-      // 선택한 직원은 현재 기기의 탐색 상태입니다. 과거 저장본으로 열람 대상을 바꾸지 않습니다.
-      // 과거 업무일지 스냅샷이 관리자가 저장한 현재 근무·참여 상태를 되돌리지 않게 합니다.
-      const remoteProfile = { ...(data.state.profile || {}) };
-      ["worklogStatus", "worklogParticipationMode", "worklogStatusReason", "worklogExcludedFrom", "worklogExcludedUntil", "worklogStatusUpdatedBy", "worklogStatusUpdatedAt"].forEach((key) => delete remoteProfile[key]);
-      state.profile = { ...state.profile, ...remoteProfile };
-      state.profile = applyProfilePlacementOverride(state.profile);
-      normalizeProfilePlacementForAuth();
-      enforceAuthProfileBoundary();
+      // 일별 저장본의 과거 프로필·선택값이 로그인한 직원의 소속과 편집 권한을 바꾸면 안 됩니다.
+      // 현재 계정 정보는 loadRemoteProfile에서 읽고 일별 기록만 아래에서 병합합니다.
       mergeRemoteExecutiveWorklogs(data.state.executiveWorklogs || {}, data.updated_at || "");
       if (isRepresentativeProfile() && ["daily", "week", "month"].includes(data.state.executiveWorklogMode)) {
         state.executiveWorklogMode = data.state.executiveWorklogMode;
@@ -13322,7 +13347,7 @@ async function refreshRemoteExecutiveWorklogForActiveDate(options = {}) {
       state.executiveWorklogMode = data.state.executiveWorklogMode;
     }
     normalizeState();
-    localStorage.setItem(storageKey, JSON.stringify(state));
+    persistWorklogSnapshot();
     if (activeView === "executive" && dateKey === getActiveDateKey()) renderExecutiveWorklog();
     return true;
   } finally {
@@ -14389,7 +14414,7 @@ async function hydrateWorklogWeekOnDemand({ force = false } = {}) {
     authState.weekWorklogHydration.set(cacheKey, Date.now());
     if (changed) {
       normalizeState();
-      localStorage.setItem(storageKey, JSON.stringify(state));
+      persistWorklogSnapshot();
       if (todayPageMode === "week") renderWorklogWeekBoard();
     }
     return changed;
@@ -14486,7 +14511,7 @@ async function refreshVisibleStaffWorklogsForActiveDate(options = {}) {
     }
     if (!worklogsChanged && !refreshedSchedule) return;
     normalizeState();
-    localStorage.setItem(storageKey, JSON.stringify(state));
+    persistWorklogSnapshot();
     if (activeView === "fitness-log" || isGeneralEmployeeWorklogView(activeView)) renderEntries();
     else renderWorklogOverview();
   } finally {
@@ -14579,7 +14604,7 @@ async function refreshCoworkerWorklogsForActiveDate(options = {}) {
     }
     if (!worklogsChanged && !refreshedSchedule) return;
     normalizeState();
-    localStorage.setItem(storageKey, JSON.stringify(state));
+    persistWorklogSnapshot();
     renderEntries();
   } finally {
     authState.visibleWorklogsLoading = false;
@@ -14901,7 +14926,7 @@ async function loadRemoteProfile() {
   normalizeProfilePlacementForAuth();
   enforceAuthProfileBoundary();
   if (state.profile.workHours === "12:00-19:00") state.profile.workHours = defaultProfile.workHours;
-  localStorage.setItem(storageKey, JSON.stringify(state));
+  persistWorklogSnapshot();
   renderProfileForm();
 }
 
@@ -19173,8 +19198,10 @@ function renderWorklogTaskBoard(log) {
   if (directivePanel) board.appendChild(directivePanel);
   const list = document.createElement("section");
   list.className = "worklog-task-list";
-  const refs = getVisibleWorklogTaskRefs(log, { view: activeView, compactEditable: true });
-  refs.filter(ref => !ref.isCarryover).forEach((ref) => {
+  // 이전 미완료는 별도 목록으로 표시하므로 오늘의 빈 행 계산에서 제외한다.
+  const refs = getWorklogBoardTaskRefs(log);
+  const todayRefs = refs.filter(ref => !ref.isCarryover);
+  getVisibleWorklogTaskRefs(log, { refs: todayRefs, compactEditable: true }).forEach((ref) => {
     list.appendChild(renderWorklogTaskRow(ref, log));
   });
   const add = document.createElement("button");
@@ -19261,8 +19288,7 @@ function ensureFitnessTaskRowsVisible(log) {
   });
 }
 
-function getVisibleWorklogTaskRefs(log, { view = activeView, compactEditable = false } = {}) {
-  const refs = getWorklogBoardTaskRefs(log);
+function getVisibleWorklogTaskRefs(log, { view = activeView, compactEditable = false, refs = getWorklogBoardTaskRefs(log) } = {}) {
   const activeRefs = refs.filter((ref) => isActiveTask(ref.task));
   if (!canEditCurrentWorklog(view)) {
     const blankRefs = refs.filter((ref) => !isActiveTask(ref.task)).slice(0, Math.max(0, 3 - activeRefs.length));
@@ -28146,12 +28172,20 @@ function buildWorklogDailyReportModel(options = {}) {
   model.aiCoachModel = aiCacheEntry?.model || "";
   model.aiCoachGeneratedAt = aiCacheEntry?.generatedAt || "";
   model.deskBrief = getDailyDeskBrief(model, tasks);
+  // 비어 있는 시간은 표시용이다. 실적·AI·내일 계획은 작성된 일정만 사용한다.
+  model.scheduleSlots = (log.schedule || [])
+    .filter((entry, index, rows) => !rows[index - 1]?.mergeDown || getScheduleEntryText(entry))
+    .map(entry => entry.time || "--:--");
   return model;
 }
 
 function renderWorklogDailyReportTemplate(model = buildWorklogDailyReportModel()) {
-  const taskRows = model.tasks.length ? model.tasks : [{ priority: "-", text: "입력된 우선업무가 없습니다.", status: "대기" }];
-  const scheduleRows = model.schedule.length ? model.schedule : [{ time: "--:--", text: "입력된 시간별 일정이 없습니다.", type: "대기" }];
+  const blankTaskCount = Math.max(0, 5 - model.tasks.length);
+  const blankTaskRows = '<tr data-blank-task><td></td><td></td><td></td></tr>'.repeat(blankTaskCount);
+  const byTime = new Map(model.schedule.map(entry => [entry.time, entry]));
+  const scheduleRows = model.scheduleSlots?.length
+    ? model.scheduleSlots.map(time => byTime.get(time) || { time, text: "", type: "" })
+    : model.schedule.length ? model.schedule : [{ time: "—", text: "표시할 시간대가 없습니다.", type: "" }];
   return `
     <article class="worklog-daily-report-page">
       <header class="worklog-report-paper-header">
@@ -28180,7 +28214,7 @@ function renderWorklogDailyReportTemplate(model = buildWorklogDailyReportModel()
         <section class="worklog-report-table-section worklog-report-progress-section">
           <h3>1. 오늘의 우선업무</h3>
           ${model.backlogCount ? `<p class="worklog-report-backlog-note" style="font-size:12px;line-height:1.4">이전 미완료 ${model.backlogCount}건은 업무일지의 ‘이전 미완료’ 목록에서 별도 확인합니다. 오늘 업무 건수에는 포함하지 않습니다.</p>` : ""}
-          <table><thead><tr><th>우선</th><th>업무내용</th><th>상태</th></tr></thead><tbody>${taskRows.map((task) => `<tr class="worklog-report-task-${escapeAttr(task.key || "planned")}"><td>${escapeHtml(task.priority)}</td><td>${escapeHtml(task.text)}</td><td><span class="worklog-report-status is-${escapeAttr(task.key || "planned")}"><b>${escapeHtml(task.label || task.status || "예정")}</b><small>${escapeHtml(task.detail || "")}</small></span></td></tr>`).join("")}</tbody></table>
+          <table><thead><tr><th>우선</th><th>업무내용</th><th>상태</th></tr></thead><tbody>${model.tasks.map((task) => `<tr class="worklog-report-task-${escapeAttr(task.key || "planned")}"><td>${escapeHtml(task.priority)}</td><td>${escapeHtml(task.text)}</td><td><span class="worklog-report-status is-${escapeAttr(task.key || "planned")}"><b>${escapeHtml(task.label || task.status || "예정")}</b><small>${escapeHtml(task.detail || "")}</small></span></td></tr>`).join("")}${blankTaskRows}</tbody></table>
         </section>
         <section class="worklog-report-table-section worklog-report-schedule-section">
           <h3>2. 시간별일정</h3>
@@ -28385,7 +28419,7 @@ function getWorklogReportExportHeight(model = buildWorklogDailyReportModel()) {
   const taskOverflow = model.tasks.reduce((sum, task) => sum + Math.max(0, estimateLines(task.text, 72) - 1) * 26, 0)
     + Math.max(0, model.tasks.length - 8) * 34;
   const scheduleOverflow = model.schedule.reduce((sum, entry) => sum + Math.max(0, estimateLines(entry.text, 68) - 1) * 28, 0)
-    + Math.max(0, model.schedule.length - 12) * 30;
+    + Math.max(0, (model.scheduleSlots?.length ?? model.schedule.length) - 12) * 30;
   const narrativeOverflow = [model.reportText, model.memoText, ...(model.issueRows || []), ...(model.tomorrowRows || [])]
     .reduce((sum, text) => sum + Math.max(0, estimateLines(text, 78) - 1) * 22, 0);
   return Math.max(1754, 1754 + taskOverflow + scheduleOverflow + narrativeOverflow);
@@ -28629,7 +28663,7 @@ function setFitnessAiCoachingCache(key, entry) {
   const trimmed = Object.fromEntries(Object.entries(cache)
     .sort((left, right) => String(right[1]?.generatedAt || "").localeCompare(String(left[1]?.generatedAt || "")))
     .slice(0, 40));
-  localStorage.setItem(fitnessAiCoachingStorageKey, JSON.stringify(trimmed));
+  tryStoreLocalValue(fitnessAiCoachingStorageKey, JSON.stringify(trimmed));
 }
 
 function getFitnessReportAiFingerprint(context = {}) {
@@ -31069,6 +31103,7 @@ function resolveDiaryNavigation(openDiary) {
     }
     resetMobileDayFocusToSplit();
     resetFitnessMobileFocusToSplit();
+    resetStartupDateToToday();
     resetWorklogLaunchToOwnProfile();
   }
   return getUserWorklogView();
@@ -31097,6 +31132,7 @@ function switchView(view, options = {}) {
   if (view === "control" && !canAccessControlTower()) view = getUserWorklogView();
   if (view === "executive" && !(isRepresentativeProfile() || hasProfilePermission("executiveRoom"))) view = getUserWorklogView();
   if (view === "premium" && !canAccessPremiumOperations()) view = getUserWorklogView();
+  const previousDate = getActiveDateKey();
   if (view === "worklog") view = resolveDiaryNavigation(options.openDiary);
   view = view === "today" ? "bangju-log" : view;
   if (view !== "fitness-log" && fitnessMobileFocusMode !== "split") resetFitnessMobileFocusToSplit({ blur: true });
@@ -31149,7 +31185,8 @@ function switchView(view, options = {}) {
   dockGlobalHeaderActions(panelView);
   applyCurrentWorklogPermissionState(view);
   if (view === "fitness-log") window.setTimeout(() => showFitnessPageToast(), 80);
-  if (!options.skipRemoteRefresh) scheduleActiveWorklogRefresh();
+  if (previousDate !== getActiveDateKey()) void loadRemoteWorklogForActiveDate();
+  else if (!options.skipRemoteRefresh) scheduleActiveWorklogRefresh();
 }
 
 function getActiveViewPanel(panelView = worklogViewAliases[activeView] || activeView) {
@@ -31375,8 +31412,8 @@ document.getElementById("attendanceApplyButton")?.addEventListener("click", appl
 document.querySelectorAll("[data-layout-mode-choice]").forEach((button) => {
   button.onclick = () => {
     const nextLayoutMode = button.dataset.layoutModeChoice || "wide";
-    localStorage.setItem(layoutModeStorageKey, nextLayoutMode);
-    localStorage.setItem(globalViewModeStorageKey, nextLayoutMode === "phone" ? "ceo" : "classic");
+    tryStoreLocalValue(layoutModeStorageKey, nextLayoutMode);
+    tryStoreLocalValue(globalViewModeStorageKey, nextLayoutMode === "phone" ? "ceo" : "classic");
     renderResponsiveMode();
   };
 });
@@ -31384,7 +31421,7 @@ document.querySelectorAll("[data-worklog-layout-choice]").forEach((button) => {
   button.addEventListener("click", () => {
     if (isPhysicalPhoneLayout()) return;
     const mode = button.dataset.worklogLayoutChoice === "portrait" ? "portrait" : "expanded";
-    localStorage.setItem(worklogLayoutStorageKey, mode);
+    tryStoreLocalValue(worklogLayoutStorageKey, mode);
     renderResponsiveMode();
   });
 });
@@ -32398,7 +32435,7 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 window.addEventListener("pageshow", (event) => {
-  restoreTodayAfterAppResume();
+  restoreTodayAfterAppResume(event.persisted);
   refreshCurrentTimeIndicators();
 });
 window.addEventListener("focus", () => {
