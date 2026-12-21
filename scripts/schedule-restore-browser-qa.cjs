@@ -44,14 +44,13 @@ if(id==="beyond-fitness-manager"){authState.user.email=state.profile.email=activ
 todayKey="2026-12-21";state.selectedDateKey=todayKey;state.selectedEmployeeId=id;normalizeState();
 state.employeeLogs["2026-12-18"]={[id]:{employeeId:id,tasks:[null,{text:"자료 점검",priority:"B",status:"미완료"}],schedule:[]}};
 const fitness=id.includes("fitness");
-if(fitness)state.fitnessWritableEmployeeId=state.fitnessLogPageId=id;
-switchView(fitness?"fitness-log":id.startsWith("bangju-")?"bangju-log":"beyond-log");
-if(fitness){
- state.fitnessLogPageId=state.selectedEmployeeId=id;
- state.fitnessLogPage=getFitnessLogPages().findIndex(p=>p.id===id);
- renderEntries();
-}
+state.fitnessCalendarMode="month";
+todayPageMode="week";
+state.selectedEmployeeId="profile-user";
+resetWorklogLaunchToOwnProfile();
+switchView(getInitialLandingView(),{skipRemoteRefresh:true});
 const log=getSelectedLog(), list=document.getElementById(fitness?"fitnessAppointmentList":"worklogAppointmentList");
+const startup=[activeView,state.selectedEmployeeId,fitness?state.fitnessCalendarMode:todayPageMode,list.offsetHeight,list.querySelectorAll("[data-schedule-time]").length,canEditCurrentWorklog(activeView)];
 log.workHoursOverride="08:00-18:00";log.scheduleUnit="60";renderEntries();
 const rows=()=>list.querySelectorAll("[data-schedule-time]").length;
 const initial=rows();
@@ -65,10 +64,14 @@ log.workHoursOverride="휴무";
 log.clockIn="";
 log.schedule=[];
 (fitness?renderFitnessAppointments:renderWorklogAppointments)(log);
-return {id,selected:log.employeeId,initial,visible,half,editable:canEditCurrentWorklog(activeView),hint:list.textContent.includes("+시간"),key:lineage.key};
+return {id,startup,selected:log.employeeId,initial,visible,half,editable:canEditCurrentWorklog(activeView),hint:list.textContent.includes("+시간"),key:lineage.key};
 })()`),
           employeeId,
         );
+        const [view, selected, mode, height, rows, editable] = result.startup;
+        assert.equal(view, employeeId.includes("fitness") ? "fitness-log" : employeeId.startsWith("bangju") ? "bangju-log" : "beyond-log");
+        assert.deepEqual([selected, mode, editable], [employeeId, "daily", true]);
+        assert.ok(height > 0 && rows > 0);
         assert.equal(result.selected, employeeId);
         assert.ok(
           result.visible &&
@@ -81,6 +84,14 @@ return {id,selected:log.employeeId,initial,visible,half,editable:canEditCurrentW
         console.log(width, result.id, "PASS");
 
         assert.equal(result.key, "2026-12-18:a");
+        const reopened = await page.evaluate(() => window.eval(`(() => {
+          state.selectedEmployeeId = "profile-user";
+          state.fitnessCalendarMode = "month";
+          todayPageMode = "week";
+          document.querySelector('[data-menu-view="worklog"]').click();
+          return [state.selectedEmployeeId, activeView === "fitness-log" ? state.fitnessCalendarMode : todayPageMode, canEditCurrentWorklog(activeView)];
+        })()`));
+        assert.deepEqual(reopened, [employeeId, "daily", true]);
         assert.deepEqual(errors, []);
         await page.close();
       }

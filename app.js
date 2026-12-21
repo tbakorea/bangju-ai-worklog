@@ -1778,7 +1778,7 @@ function normalizeState() {
     missionsByEmployee: { ...(state.profile.manualSettings?.missionsByEmployee || {}) },
   };
   syncFitnessWritableEmployeeFromProfile();
-  if (isRepresentativeProfile() && state.selectedEmployeeId === "beyond-fitness-manager") {
+  if (isRepresentativeProfile() && state.selectedEmployeeId === "beyond-fitness-manager" && activeView !== "fitness-log") {
     state.selectedEmployeeId = "profile-user";
   }
   if (state.profile.workHours === "12:00-19:00") state.profile.workHours = defaultProfile.workHours;
@@ -7377,7 +7377,7 @@ function renderWorklogOverview() {
       .catch(() => {})
       .finally(() => {
         authState.approvalRowsLoading = false;
-        if (activeView === "worklog-overview") renderWorklogOverview();
+        if (authState.approvalRowsLoaded && activeView === "worklog-overview") renderWorklogOverview();
       });
   }
   const dateKey = getActiveDateKey();
@@ -7425,15 +7425,30 @@ function renderWorklogOverview() {
 async function openOverviewEntry(requestedEmployeeId, targetView, dateKey) {
   const employee = findEmployeeRecordById(requestedEmployeeId);
   const employeeId = getEmployeeWorklogId(employee || { id: requestedEmployeeId }) || requestedEmployeeId;
+  if (!canReadEmployeeWorklog(employeeId)) {
+    showAppToast("이 직원의 업무일지를 열람할 권한이 없습니다.");
+    return;
+  }
+  const previousDate = state.selectedDateKey;
   state.selectedDateKey = dateKey;
-  state.selectedEmployeeId = employeeId;
+  if (!getWorklogEmployeeIdsForView(targetView).includes(employeeId)) {
+    state.selectedDateKey = previousDate;
+    showAppToast("선택한 날짜에 열람할 수 있는 업무일지가 없습니다.");
+    return;
+  }
   if (targetView === "fitness-log") {
     const targetPageIndex = getFitnessLogPages().findIndex((page) => page.type === "employee" && page.id === employeeId);
-    if (targetPageIndex >= 0) {
-      state.fitnessLogPage = targetPageIndex;
-      state.fitnessLogPageId = employeeId;
+    if (targetPageIndex < 0) {
+      state.selectedDateKey = previousDate;
+      showAppToast("선택한 날짜에 열람할 수 있는 피트니스 직원 일지가 없습니다.");
+      return;
     }
+    state.fitnessCalendarMode = "daily";
+    state.fitnessLogPage = targetPageIndex;
+    state.fitnessLogPageId = employeeId;
   }
+  state.selectedEmployeeId = employeeId;
+  todayPageMode = "daily";
   saveState({ fastSave: true });
   switchView(targetView);
   window.scrollTo({ top: 0, left: 0, behavior: "auto" });
@@ -10273,7 +10288,8 @@ function resetWorklogLaunchToOwnProfile() {
   const ownEmployeeId = getMappedProfileEmployeeId() || "profile-user";
   state.selectedEmployeeId = ownEmployeeId;
   todayPageMode = "daily";
-  if (fitnessEmployeeIds.includes(ownEmployeeId)) {
+  state.fitnessCalendarMode = "daily";
+  if (fitnessEmployeeIds.includes(ownEmployeeId) || getOwnWorklogView() === "fitness-log") {
     state.fitnessWritableEmployeeId = ownEmployeeId;
     state.fitnessLogPage = 1;
     state.fitnessLogPageId = ownEmployeeId;
@@ -10322,6 +10338,16 @@ function getWorklogEmployeeIdsForView(view) {
     && Boolean(ownEmployeeId)
     && !isEmployeeWorklogParticipantOnDate(ownEmployee, getActiveDateKey());
   const withOwnProfile = (ids) => {
+    // Approved staff without a built-in slot must remain selectable after render.
+    if (isRepresentativeProfile()) {
+      const site = getWorklogSiteGroups().find((item) => item.view === view);
+      if (site) {
+        const extra = getOverviewGroupEmployeeEntries(site)
+          .filter(({employee}) => !isArchivedStaffEmployee(employee))
+          .map(({employeeId}) => employeeId);
+        ids = [...new Set([...ids, ...extra])];
+      }
+    }
     if (ownIsExcluded) return [ownEmployeeId];
     return filterParticipants(includeOwnProfile ? ["profile-user", ...ids] : ids);
   };
@@ -12414,19 +12440,12 @@ function openEmployeeFromGlobalCommand(employeeId = "") {
   const employee = findEmployeeRecordById(employeeId) || getEmployeeOptions().find((item) => getEmployeeWorklogId(item) === employeeId);
   if (!employee) return;
   const resolvedId = getEmployeeWorklogId(employee) || employeeId;
-  const group = getStaffSiteGroupForEmployee(employee) || getWorklogSiteGroups()[0];
-  state.selectedEmployeeId = resolvedId;
-  state.selectedDateKey = getActiveDateKey();
-  if (group.view === "fitness-log") {
-    const pageIndex = getFitnessLogPages().findIndex((page) => page.type === "employee" && page.id === resolvedId);
-    if (pageIndex >= 0) {
-      state.fitnessLogPage = pageIndex;
-      state.fitnessLogPageId = resolvedId;
-    }
+  const group = getWorklogSiteGroups().find((site) => site.id === getWorklogSiteGroupIdForEmployee(resolvedId));
+  if (!group) {
+    showAppToast("선택한 날짜에 열람할 수 있는 업무일지가 없습니다.");
+    return;
   }
-  saveState({ fastSave: true });
-  switchView(group.view);
-  window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+  void openOverviewEntry(resolvedId, group.view, getActiveDateKey());
 }
 
 function executeGlobalCommandItem(item) {
@@ -13211,7 +13230,7 @@ async function loadRemoteWorklogForActiveDate() {
       // date-scoped so another day's pending retry never makes this log look stale.
       markRemoteSaveAcknowledged(key, data.updated_at || new Date().toISOString());
       state.backupSettings = { ...(state.backupSettings || {}), ...(data.state.backupSettings || {}) };
-      state.selectedEmployeeId = data.state.selectedEmployeeId || state.selectedEmployeeId;
+      // 선택한 직원은 현재 기기의 탐색 상태입니다. 과거 저장본으로 열람 대상을 바꾸지 않습니다.
       // 과거 업무일지 스냅샷이 관리자가 저장한 현재 근무·참여 상태를 되돌리지 않게 합니다.
       const remoteProfile = { ...(data.state.profile || {}) };
       ["worklogStatus", "worklogParticipationMode", "worklogStatusReason", "worklogExcludedFrom", "worklogExcludedUntil", "worklogStatusUpdatedBy", "worklogStatusUpdatedAt"].forEach((key) => delete remoteProfile[key]);
@@ -14183,6 +14202,7 @@ async function publishRepresentativeSiteWeatherSettings(sharedRows = []) {
 }
 
 async function loadVisibleStaffWorklogsForDate(dateKey = getActiveDateKey()) {
+  if (!supabaseClient || !authState.user || !isProfileApproved()) return false;
   await ensureWorklogDirectoryRows();
   let { data, error } = await supabaseClient.rpc("get_visible_worklog_states", { target_date: dateKey });
   if (error && /function|schema cache|get_visible_worklog_states|PGRST202/i.test(String(error.message || ""))) {
@@ -21418,7 +21438,7 @@ function renderAttendance() {
       .catch(() => {})
       .finally(() => {
         authState.approvalRowsLoading = false;
-        if (activeView === "attendance") renderAttendance();
+        if (authState.approvalRowsLoaded && activeView === "attendance") renderAttendance();
       });
   }
   renderWorkHistorySummary();
@@ -31040,6 +31060,20 @@ async function shareFitnessReport() {
   });
 }
 
+function resolveDiaryNavigation(openDiary) {
+  // Only explicit diary navigation resets the scope. Keep the CEO login landing page.
+  if (openDiary && authState.user && isProfileApproved()) {
+    if (isRepresentativeProfile()) {
+      state.worklogOverviewScope = "all";
+      return "worklog-overview";
+    }
+    resetMobileDayFocusToSplit();
+    resetFitnessMobileFocusToSplit();
+    resetWorklogLaunchToOwnProfile();
+  }
+  return getUserWorklogView();
+}
+
 function switchView(view, options = {}) {
   if (!state) {
     window.setTimeout(() => switchView(view, options), 0);
@@ -31063,7 +31097,7 @@ function switchView(view, options = {}) {
   if (view === "control" && !canAccessControlTower()) view = getUserWorklogView();
   if (view === "executive" && !(isRepresentativeProfile() || hasProfilePermission("executiveRoom"))) view = getUserWorklogView();
   if (view === "premium" && !canAccessPremiumOperations()) view = getUserWorklogView();
-  if (view === "worklog") view = getUserWorklogView();
+  if (view === "worklog") view = resolveDiaryNavigation(options.openDiary);
   view = view === "today" ? "bangju-log" : view;
   if (view !== "fitness-log" && fitnessMobileFocusMode !== "split") resetFitnessMobileFocusToSplit({ blur: true });
   ensureSelectedEmployeeForWorklogView(view);
@@ -31261,10 +31295,10 @@ function escapeHtml(value = "") {
 }
 
 document.querySelectorAll(".worklog-tabs button").forEach((button) => {
-  button.onclick = () => switchView(button.dataset.view);
+  button.onclick = () => switchView(button.dataset.view, { openDiary: true });
 });
 document.getElementById("mainMenuWheelSelect")?.addEventListener("change", (event) => {
-  switchView(event.target.value);
+  switchView(event.target.value, { openDiary: true });
 });
 document.addEventListener("input", (event) => {
   const field = event.target;
@@ -31479,14 +31513,7 @@ document.querySelectorAll("[data-menu-view]").forEach((button) => {
     }
     if (view === "auth" || view === "settings") renderProfileForm();
     if (view === "settings") switchSettingsTab("employee");
-    if (view === "worklog" && isRepresentativeProfile()) {
-      // 대표 메뉴의 전직원 업무일지는 항상 전체 사업장 관제 범위에서 시작합니다.
-      state.worklogOverviewScope = "all";
-      saveState({ fastSave: true });
-      switchView("worklog-overview");
-      return;
-    }
-    switchView(view);
+    switchView(view, { openDiary: true });
   };
 });
 document.querySelector("[data-menu-action='approval']")?.addEventListener("click", () => {
@@ -31657,9 +31684,7 @@ document.addEventListener("click", (event) => {
     event.preventDefault();
     const employeeId = worklogButton.dataset.staffOpenWorklog || "";
     closeStaffDetail();
-    state.selectedEmployeeId = employeeId;
-    saveState({ fastSave: true });
-    switchView(canAccessWorklogOverview() ? "worklog-overview" : getUserWorklogView());
+    openEmployeeFromGlobalCommand(employeeId);
     return;
   }
   const saveButton = event.target.closest("[data-staff-profile-save]");
