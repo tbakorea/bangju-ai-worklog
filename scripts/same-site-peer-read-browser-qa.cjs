@@ -11,9 +11,22 @@ const server = spawn('/usr/bin/python3', ['-m', 'http.server', '8807'], {cwd: re
     await page.route('**/*', route => route.request().url().startsWith('http://127.0.0.1:8807/') ? route.continue() : route.abort());
     await page.goto('http://127.0.0.1:8807/');
     const result = await page.evaluate(() => window.eval(`(async () => {
-      authState.user={id:'qa-trainer',email:'tpals2990@naver.com'};
-      state.profile={...defaultProfile,email:authState.user.email,name:'신세민',org:'비욘드 피트니스',workplace:'비욘드 피트니스',role:'인포데스크',approvalStatus:'approved',accessPreset:'freelance',permissions:{}};
+      authState.user={id:'qa-trainer',email:'moonseongae@example.com'};
+      state.profile={...defaultProfile,email:authState.user.email,name:'문성애',org:'비욘드 피트니스',workplace:'비욘드 피트니스',role:'인포데스크',approvalStatus:'approved',accessPreset:'freelance',permissions:{}};
       normalizeState(); switchView('worklog');
+      const oldId="fitness-info-shinsemin", newId="fitness-info-moonseongae";
+      const stale={...employees.find(e=>e.id===oldId),worklogStatus:"active",worklogParticipationMode:"included"};
+      const oldLog=getEmployeeLogForDate(oldId,todayKey);
+      oldLog.report="이전 직원 기록";
+      const roster=getFitnessCenterEmployees();
+      const replacement=roster.filter(e=>e.name==="문성애");
+      const newLog=getFitnessEmployeeLogForDate(replacement[0],todayKey);
+      if(replacement.length!==1 || roster.some(e=>e.name==="신세민") || !isArchivedStaffEmployee(stale)
+        || isEmployeeWorklogParticipantOnDate(stale) || canEditEmployeeSlot(oldId) || canReadEmployeeWorklog(oldId)
+        || getProfileMappedEmployeeId()!==newId || newLog?.report===oldLog.report
+        || getFitnessEmployeeLogCandidateIds(replacement[0]).includes(oldId)) throw Error("Roster isolation failed");
+      getEmployeeLogForDate(newId,todayKey).report="신규 직원 기록";
+      if(state.employeeLogs[todayKey][oldId].report!=="이전 직원 기록") throw Error("History changed");
       const overview=canAccessWorklogOverview();
       const ownEditable=canEditCurrentWorklog('fitness-log');
       const peer='beyond-fitness-manager';
@@ -42,6 +55,10 @@ const server = spawn('/usr/bin/python3', ['-m', 'http.server', '8807'], {cwd: re
       const foreignReadable=canReadEmployeeWorklog('beyond-company-leader');
       state.profile.approvalStatus='pending';
       const pendingReadable=canReadEmployeeWorklog(peer);
+      if(canEditEmployeeSlot(newId)) throw Error("Pending account may edit");
+      state.profile={...state.profile,...stale,approvalStatus:"approved"};
+      authState.user={id:"old",email:stale.email};
+      if(canEditEmployeeSlot(oldId)||canEditEmployeeSlot(newId)||canReadEmployeeWorklog(newId)) throw Error("Former profile access");
       return {overview,afterRemote,afterSwitch,editable,reportOpen,foreignSelected,generalAfterRemote,generalReadonly,generalReportOpen,generalAfterSwitch,ownEditable,foreignReadable,pendingReadable};
     })()`));
     console.log(width,result);

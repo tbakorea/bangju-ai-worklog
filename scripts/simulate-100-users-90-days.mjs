@@ -181,7 +181,7 @@ function buildEmployees() {
     { id: "bangju-finance-kimkyunghee", name: "김경희", nickname: "김경희", email: "onse2@naver.com", org: "(주)방주", workplace: "재무", role: "차장", employmentType: "직원", workHours: "08:30-17:30", workDays: [1, 2, 3, 4, 5], permissions: ["own_worklog", "own_labor"], status: "approved" },
     { id: "fitness-info-idabin", name: "이다빈", nickname: "이다빈", email: "dlekqls89@naver.com", org: "(주)비욘드컴퍼니 / 비욘드 피트니스", workplace: "비욘드 피트니스", role: "인포데스크", employmentType: "직원", workHours: "10:00-18:00", workDays: [1, 2, 3, 4, 5], permissions: ["own_worklog", "own_labor"], status: "approved" },
     { id: "fitness-info-kimyoungchae", name: "김영채", nickname: "김영채", email: "yckim1558@naver.com", org: "(주)비욘드컴퍼니 / 비욘드 피트니스", workplace: "비욘드 피트니스", role: "인포", employmentType: "직원", workHours: "10:00-18:00", workDays: [1, 2, 3, 4, 5], permissions: ["own_worklog", "own_labor"], status: "approved" },
-    { id: "fitness-info-shinsemin", name: "신세민", nickname: "신세민", email: "tpals2990@naver.com", org: "(주)비욘드컴퍼니 / 비욘드 피트니스", workplace: "비욘드 피트니스", role: "인포", employmentType: "직원", workHours: "10:00-18:00", workDays: [1, 2, 3, 4, 5], permissions: ["own_worklog", "own_labor"], status: "approved" },
+    { id: "fitness-info-moonseongae", name: "문성애", nickname: "문성애", email: "moonseongae@example.com", org: "(주)비욘드컴퍼니 / 비욘드 피트니스", workplace: "비욘드 피트니스", role: "인포", employmentType: "직원", workHours: "10:00-18:00", workDays: [1, 2, 3, 4, 5], permissions: ["own_worklog", "own_labor"], status: "approved" },
     { id: "retired-park-1", name: "박주홍", email: "pjhong1@naver.com", org: "(주)비욘드컴퍼니 / 비욘드 피트니스", workplace: "비욘드 피트니스", role: "센터장", status: "retired" },
     { id: "retired-park-9", name: "박주홍", email: "pjhong9@naver.com", org: "(주)비욘드컴퍼니 / 비욘드 피트니스", workplace: "비욘드 피트니스", role: "직원", status: "retired" },
     { id: "template-fitness-spare", name: "직원", email: "", org: "(주)비욘드컴퍼니 / 비욘드 피트니스", workplace: "비욘드 피트니스", role: "직원", status: "template" },
@@ -311,7 +311,7 @@ assert(Boolean(parkJuhong), "박주홍 active profile must be pjhong0@naver.com"
 assert(Boolean(bangjuFinanceManager), "방주 재무과장 profile must exist");
 assert(!activeEmployees.some((employee) => retiredFitnessManagerEmails.has(normalizeEmail(employee.email))), "retired Park manager accounts must not be active");
 assert(fitnessEmails.has("yckim1558@naver.com"), "피트니스 직원 김영채 must be included in canonical roster");
-assert(fitnessEmails.has("tpals2990@naver.com"), "피트니스 직원 신세민 must be included in canonical roster");
+assert(fitnessEmails.has("moonseongae@example.com"), "피트니스 직원 문성애 must be included in canonical roster");
 assert(fitnessEmails.has("dlekqls89@naver.com"), "피트니스 직원 이다빈 must be included in canonical roster");
 assert(fitnessEmails.has("gusrd1005@gmail.com"), "피트니스 직원 홍현규 must be included in canonical roster");
 assert(!fitnessRoster.some((employee) => isPlaceholderEmployee(employee)), "fitness center roster must not include blank/template employees");
@@ -373,7 +373,7 @@ assert(appJs.includes(`const activeFitnessManagerEmail = "${activeFitnessManager
 assert(appJs.includes("retiredFitnessManagerEmails"), "app.js must keep a retired account guard for duplicate Park manager records");
 assert(appJs.includes('"gusrd1005@gmail.com": {') && appJs.includes('mappedEmployeeId: "fitness-trainer-1"'), "Hong Hyeon-gyu account must map to the editable trainer worklog");
 assert(schema.includes("delete from auth.users") && schema.includes("pjhong0@naver.com") && schema.includes("pjhong1@naver.com") && schema.includes("pjhong9@naver.com"), "duplicate Park manager auth accounts must be removed only after preserving the active account");
-assert(appJs.includes("김영채") && appJs.includes("신세민") && appJs.includes("이다빈"), "app.js must include canonical fitness members 김영채/신세민/이다빈");
+assert(appJs.includes("김영채") && appJs.includes("문성애") && appJs.includes("이다빈"), "app.js must include canonical fitness members 김영채/문성애/이다빈");
 assert(appJs.includes("function canEditCurrentWorklog") && appJs.includes("function canEditEmployeeSlot"), "app.js must keep owner/edit permission guards");
 assert(appJs.includes("weekly_work_hours") && appJs.includes("work_hours"), "app.js must support default and weekday-specific work hours");
 assert(schema.includes("pending_profile_changes"), "Supabase schema must include pending_profile_changes for approval diffs");

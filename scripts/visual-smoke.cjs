@@ -1171,7 +1171,7 @@ async function checkOverviewCommandBoard(browser) {
   if (!/비욘드 피트니스/.test(fitnessFilter.siteText)) fail("overview fitness scope missing fitness label");
   if (!fitnessFilter.centerSheets) fail("overview fitness scope should start with center operations sheet", JSON.stringify(fitnessFilter));
   if (!fitnessFilter.firstCardIsCenter) fail("overview fitness center status should be the first card", JSON.stringify(fitnessFilter));
-  if (fitnessFilter.employeeOrder.join("|") !== "센터장 박주홍|인포데스크 신세민|인포데스크 이다빈") {
+  if (fitnessFilter.employeeOrder.join("|") !== "센터장 박주홍|인포데스크 문성애|인포데스크 이다빈") {
     fail("overview fitness employees should follow the fixed operating order", JSON.stringify(fitnessFilter.employeeOrder));
   }
   if (!fitnessFilter.rosterCards) fail("overview fitness center sheet should show fitness roster cards", JSON.stringify(fitnessFilter));
@@ -1250,7 +1250,7 @@ async function checkOverviewCommandBoard(browser) {
       ["fitness-trainer-1", "홍현규", "(주)방주 / 비욘드 피트니스 지사", "트레이너", "trainer@example.com"],
       ["fitness-weekday-info-idabin", "이다빈", "(주)방주 / 비욘드 피트니스 지사", "인포데스크", "idabin@example.com"],
       ["fitness-info-kimyoungchae", "김영채", "(주)방주 / 비욘드 피트니스 지사", "인포데스크", "yckim1558@naver.com"],
-      ["fitness-info-shinsemin", "신세민", "(주)방주 / 비욘드 피트니스 지사", "인포데스크", "tpals2990@naver.com"],
+      ["fitness-info-moonseongae", "문성애", "(주)방주 / 비욘드 피트니스 지사", "인포데스크", "moonseongae@example.com"],
       ["bangju-finance-kimkyunghee", "김경희", "(주)방주", "차장", "onse2@naver.com"],
       ["beyond-company-leader", "김성민", "(주)비욘드컴퍼니", "실장", "ksm@example.com"],
       ["beyond-shared-manager", "추소영", "(주)비욘드컴퍼니 / 공유사업부", "공유사업부 매니저", "choo@example.com"]
@@ -1468,7 +1468,7 @@ async function checkOverviewCommandBoard(browser) {
       pageModeAfterOpen: document.querySelector("#worklogMain")?.dataset.todayPage || "",
       exitVisible: Boolean(exitButton && !exitButton.hidden),
       exitText: exitButton?.textContent?.replace(/\\s+/g, " ").trim() || "",
-      fitnessLeak: /박주홍|홍현규|신세민|이다빈|김영채|피트니스/.test(board?.querySelector('[data-coworker-site="bangju"]')?.textContent || ""),
+      fitnessLeak: /박주홍|홍현규|문성애|이다빈|김영채|피트니스/.test(board?.querySelector('[data-coworker-site="bangju"]')?.textContent || ""),
       separateFitness: Boolean(board?.querySelector('[data-coworker-site="fitness"] [data-coworker-worklog-open]')),
     };
     exitButton?.click();
@@ -2550,10 +2550,10 @@ async function checkUnclassifiedFitnessEmployeeCanEditOwnProfileWorklog(browser)
       selectedEmployeeId: "beyond-fitness-manager",
       fitnessWritableEmployeeId: "beyond-fitness-manager",
       profile: {
-        email: "shinsemin@example.com",
+        email: "moonseongae@example.com",
         role: "직원",
-        name: "신세민",
-        nickname: "신세민",
+        name: "문성애",
+        nickname: "문성애",
         org: "(주)비욘드컴퍼니",
         workplace: "비욘드 피트니스",
         primaryWork: "센터 운영 보조",
@@ -2572,7 +2572,7 @@ async function checkUnclassifiedFitnessEmployeeCanEditOwnProfileWorklog(browser)
     document.body.dataset.layoutMode = "phone";
     document.body.dataset.viewMode = "ceo";
     window.eval(`
-      authState.user = { id: "shin-semin-user", email: "shinsemin@example.com" };
+      authState.user = { id: "moon-seongae-user", email: "moonseongae@example.com" };
       normalizeState();
       switchView(getInitialLandingView());
     `);
@@ -2590,17 +2590,17 @@ async function checkUnclassifiedFitnessEmployeeCanEditOwnProfileWorklog(browser)
     lockBanner: document.querySelector("#fitnessReadOnlyNotice")?.textContent?.trim() || "",
     lockHidden: document.querySelector("#fitnessReadOnlyNotice")?.hidden ?? true,
     taskDisabled: document.querySelector("#fitnessTaskBoard .task-text-input")?.disabled ?? true,
-    scheduleTimes: (state.employeeLogs?.[state.selectedDateKey]?.["fitness-info-shinsemin"]?.schedule || []).map((entry) => entry.time)
+    scheduleTimes: (state.employeeLogs?.[state.selectedDateKey]?.["fitness-info-moonseongae"]?.schedule || []).map((entry) => entry.time)
   })`));
   const parsed = JSON.parse(metrics);
   if (parsed.activeView !== "fitness-log") fail("unclassified fitness employee should land on fitness worklog", metrics);
-  if (parsed.selectedEmployeeId !== "fitness-info-shinsemin" || parsed.fitnessWritableEmployeeId !== "fitness-info-shinsemin") {
-    fail("named fitness employee should use the canonical Shin Semin worklog slot", metrics);
+  if (parsed.selectedEmployeeId !== "fitness-info-moonseongae" || parsed.fitnessWritableEmployeeId !== "fitness-info-moonseongae") {
+    fail("named fitness employee should use the canonical Moon Seongae worklog slot", metrics);
   }
-  if (parsed.ownEditableEmployeeId !== "fitness-info-shinsemin" || !parsed.canEdit || parsed.taskDisabled) {
+  if (parsed.ownEditableEmployeeId !== "fitness-info-moonseongae" || !parsed.canEdit || parsed.taskDisabled) {
     fail("named fitness employee own worklog should be editable", metrics);
   }
-  if (!/신세민/.test(`${parsed.selectedEmployee} ${parsed.header} ${parsed.identityBadge}`)) {
+  if (!/문성애/.test(`${parsed.selectedEmployee} ${parsed.header} ${parsed.identityBadge}`)) {
     fail("unclassified fitness employee identity should be visible", metrics);
   }
   if (!parsed.lockHidden && /열람 전용|본인 업무일지만/.test(parsed.lockBanner)) {
@@ -2627,21 +2627,21 @@ async function checkUnclassifiedFitnessEmployeeCanEditOwnProfileWorklog(browser)
   }
   await page.click("#fitnessCoachingCloseButton");
   await page.waitForTimeout(180);
-  await page.fill("#fitnessTaskBoard .task-text-input", "신세민 업무 입력 저장 확인");
+  await page.fill("#fitnessTaskBoard .task-text-input", "문성애 업무 입력 저장 확인");
   await page.waitForFunction(() => {
     const snapshot = JSON.parse(localStorage.getItem("beyond-worklog-state-v1") || "{}");
-    return snapshot.employeeLogs?.[snapshot.selectedDateKey]?.["fitness-info-shinsemin"]?.tasks?.[0]?.text === "신세민 업무 입력 저장 확인";
+    return snapshot.employeeLogs?.[snapshot.selectedDateKey]?.["fitness-info-moonseongae"]?.tasks?.[0]?.text === "문성애 업무 입력 저장 확인";
   });
   const saveMetrics = await page.evaluate(() => window.eval(`JSON.stringify({
     disabled: document.querySelector("#fitnessTaskBoard .task-text-input")?.disabled ?? true,
     value: document.querySelector("#fitnessTaskBoard .task-text-input")?.value || "",
     selectedDateKey: state.selectedDateKey,
-    savedText: state.employeeLogs?.[state.selectedDateKey]?.["fitness-info-shinsemin"]?.tasks?.[0]?.text || "",
-    storageText: JSON.parse(localStorage.getItem("beyond-worklog-state-v1") || "{}").employeeLogs?.[state.selectedDateKey]?.["fitness-info-shinsemin"]?.tasks?.[0]?.text || ""
+    savedText: state.employeeLogs?.[state.selectedDateKey]?.["fitness-info-moonseongae"]?.tasks?.[0]?.text || "",
+    storageText: JSON.parse(localStorage.getItem("beyond-worklog-state-v1") || "{}").employeeLogs?.[state.selectedDateKey]?.["fitness-info-moonseongae"]?.tasks?.[0]?.text || ""
   })`));
   const saved = JSON.parse(saveMetrics);
   if (saved.disabled) fail("unclassified fitness employee input should remain enabled", saveMetrics);
-  if (saved.value !== "신세민 업무 입력 저장 확인" || saved.savedText !== saved.value || saved.storageText !== saved.value) {
+  if (saved.value !== "문성애 업무 입력 저장 확인" || saved.savedText !== saved.value || saved.storageText !== saved.value) {
     fail("unclassified fitness employee input should persist to profile worklog", saveMetrics);
   }
   if (errors.length) fail("unclassified fitness employee regression page errors", errors.join(" | "));
@@ -3842,7 +3842,7 @@ async function checkPriorityCarryoverAndDateRules(browser) {
       ["추소영", "공유사업부 매니저", "(주)비욘드컴퍼니", "공유사업부", "공유오피스", "choo@example.com", "beyond-shared-manager", "beyond-log"],
       ["박주홍", "센터장", "비욘드 피트니스", "비욘드 피트니스", "운영총괄", "pjhong0@naver.com", "beyond-fitness-manager", "fitness-log"],
       ["홍현규", "트레이너", "비욘드 피트니스", "비욘드 피트니스", "PT 회원관리", "gusrd1005@gmail.com", "fitness-trainer-1", "fitness-log"],
-      ["신세민", "인포데스크", "비욘드 피트니스", "비욘드 피트니스", "주중 인포", "tpals2990@naver.com", "fitness-info-shinsemin", "fitness-log"],
+      ["문성애", "인포데스크", "비욘드 피트니스", "비욘드 피트니스", "주중 인포", "moonseongae@example.com", "fitness-info-moonseongae", "fitness-log"],
       ["이다빈", "인포데스크", "비욘드 피트니스", "비욘드 피트니스", "토요일 인포", "idabin@example.com", "fitness-weekday-info-idabin", "fitness-log"],
       ["김영채", "인포데스크", "비욘드 피트니스", "비욘드 피트니스", "일요일 인포", "yckim1558@naver.com", "fitness-info-kimyoungchae", "fitness-log"]
     ];
@@ -4898,14 +4898,14 @@ async function checkFitnessCenterReportConfirmation(browser) {
       kimLog.record = "현장 실행기록 원문";
       kimLog.memo = "다음 근무자 인수인계 원문";
       kimLog.fitnessOps.specialReport = "피트니스 특이사항 원문";
-      const shinLog = getEmployeeLogForDate("fitness-info-shinsemin", "2026-07-24");
-      shinLog.tasks[0].text = "신세민 고객응대 우선업무";
-      shinLog.schedule[0].items[0].text = "신세민 센터 오픈 점검";
-      syncScheduleEntryText(shinLog.schedule[0]);
-      shinLog.report = "신세민 업무보고 원문";
-      shinLog.record = "신세민 실행기록 원문";
-      shinLog.memo = "신세민 인수인계 원문";
-      shinLog.fitnessOps.specialReport = "신세민 특이사항 원문";
+      const moonLog = getEmployeeLogForDate("fitness-info-moonseongae", "2026-07-24");
+      moonLog.tasks[0].text = "문성애 고객응대 우선업무";
+      moonLog.schedule[0].items[0].text = "문성애 센터 오픈 점검";
+      syncScheduleEntryText(moonLog.schedule[0]);
+      moonLog.report = "문성애 업무보고 원문";
+      moonLog.record = "문성애 실행기록 원문";
+      moonLog.memo = "문성애 인수인계 원문";
+      moonLog.fitnessOps.specialReport = "문성애 특이사항 원문";
       mergeVisibleStaffWorklogStates([{
         user_id: "kimyoungchae-auth",
         state: {
@@ -4937,7 +4937,8 @@ async function checkFitnessCenterReportConfirmation(browser) {
     centerRows: [...document.querySelectorAll("#fitnessCenterDailyBody tr")].map((row) => row.textContent.replace(/\s+/g, " ").trim()),
     pageTitles: getFitnessLogPages().map((page) => page.title),
     kimLog: (() => {
-      const employee = getFitnessCenterEmployees().find((item) => item.name === "김영채");
+      if (getFitnessCenterEmployees().some(item => ["김영채", "신세민"].includes(item.name))) throw new Error("Former staff in active roster");
+      const employee = employees.find(item => item.id === "fitness-info-kimyoungchae");
       const log = getFitnessEmployeeLogForDate(employee, "2026-07-24");
       const model = buildFitnessReportModel({ employee, dateKey: "2026-07-24", isCenter: false });
       const html = renderFitnessReportTemplate(model);
@@ -4951,8 +4952,8 @@ async function checkFitnessCenterReportConfirmation(browser) {
         reportHtml: html,
       };
     })(),
-    shinLog: (() => {
-      const employee = getFitnessCenterEmployees().find((item) => item.name === "신세민");
+    moonLog: (() => {
+      const employee = getFitnessCenterEmployees().find((item) => item.name === "문성애");
       const model = buildFitnessReportModel({ employee, dateKey: "2026-07-24", isCenter: false });
       return {
         candidateIds: getFitnessEmployeeLogCandidateIds(employee),
@@ -5005,12 +5006,12 @@ async function checkFitnessCenterReportConfirmation(browser) {
       fail("personal fitness report should preserve all worklog source content", `${label} missing`);
     }
   });
-  if (before.shinLog.candidateIds.some((id) => id === "fitness-weekday-info" || id === "fitness-weekday-info-idabin")) {
-    fail("named fitness employees must not read another info employee's worklog", JSON.stringify(before.shinLog.candidateIds));
+  if (before.moonLog.candidateIds.some((id) => id === "fitness-weekday-info" || id === "fitness-weekday-info-idabin")) {
+    fail("named fitness employees must not read another info employee's worklog", JSON.stringify(before.moonLog.candidateIds));
   }
-  ["신세민 고객응대 우선업무", "신세민 센터 오픈 점검", "신세민 업무보고 원문", "신세민 실행기록 원문", "신세민 인수인계 원문", "신세민 특이사항 원문"].forEach((label) => {
-    if (!before.shinLog.reportHtml.includes(label)) {
-      fail("Shin Se-min's personal report should preserve every worklog source field", `${label} missing`);
+  ["문성애 고객응대 우선업무", "문성애 센터 오픈 점검", "문성애 업무보고 원문", "문성애 실행기록 원문", "문성애 인수인계 원문", "문성애 특이사항 원문"].forEach((label) => {
+    if (!before.moonLog.reportHtml.includes(label)) {
+      fail("Moon Seongae's personal report should preserve every worklog source field", `${label} missing`);
     }
   });
   if (before.managerClassStats.stats?.paid?.today !== 2
@@ -7054,11 +7055,11 @@ async function checkRetiredFitnessRosterFallbacks(browser) {
   const result = await page.evaluate(() => window.eval(`(() => {
     authState.user={id:"qa-viewer",email:"viewer@example.com"};
     state.profile={...defaultProfile,name:"검증직원",email:"viewer@example.com",role:"직원",org:"(주)비욘드컴퍼니",workplace:"비욘드 피트니스",approvalStatus:"approved",accessPreset:"employee",permissions:{}};
-    const ids=["fitness-trainer-1","fitness-info-kimyoungchae"];
+    const ids=["fitness-trainer-1","fitness-info-kimyoungchae","fitness-info-shinsemin"];
     authState.approvalRows=[]; authState.coworkerEmployees=[];
     const fallbackNames=getFitnessEmployees().map(e=>e.name);
-    if (fallbackNames.includes("홍현규") || fallbackNames.includes("김영채")) throw new Error("Retired default roster visible without directory data");
-    authState.approvalRows=ids.map((id,i)=>{ const e=employees.find(e=>e.id===id); return {id:"retired-"+i,name:e.name,email:e.email,org:e.org,workplace:"비욘드 피트니스",role:e.role,approval_status:"approved",worklog_status:"resigned",worklog_excluded_from:"2026-01-01"}; });
+    if (fallbackNames.includes("홍현규") || fallbackNames.includes("김영채") || fallbackNames.includes("신세민")) throw new Error("Retired default roster visible without directory data");
+    authState.approvalRows=ids.map((id,i)=>{ const e=employees.find(e=>e.id===id); return {id:"retired-"+i,name:e.name,email:e.email,org:e.org,workplace:"비욘드 피트니스",role:e.role,approval_status:"approved",worklog_status:id==="fitness-info-shinsemin"?"active":"resigned",worklog_excluded_from:"2026-01-01"}; });
     state.employeeLogs[todayKey]={};
     ids.forEach(id=>{const e=employees.find(e=>e.id===id);state.employeeLogs[todayKey][id]={name:e.name,role:e.role,org:e.org,schedule:[],tasks:[]};});
     const before=JSON.stringify(state.employeeLogs);
@@ -7069,7 +7070,7 @@ async function checkRetiredFitnessRosterFallbacks(browser) {
     const archives=getStaffDirectoryEmployees().filter(isArchivedStaffEmployee).map(e=>e.name);
     return {employeeNames,centerNames,preserved,archives};
   })()`));
-  for (const name of ["홍현규","김영채"]) {
+  for (const name of ["홍현규","김영채","신세민"]) {
     if(result.employeeNames.includes(name)||result.centerNames.includes(name)||!result.archives.includes(name)||!result.preserved) fail("Retired fitness fallback suppression",JSON.stringify(result));
   }
   await page.close();
@@ -7081,7 +7082,7 @@ async function checkFitnessOperationsTips(browser) {
   for (const viewport of [{ width: 390, height: 844 }, { width: 820, height: 1180 }, { width: 1440, height: 1000 }]) {
     const { page, errors } = await openPage(browser, viewport);
     const result = await page.evaluate(() => window.eval(`(() => {
-      const context = { dateKey: "2026-10-19", employee: { name: "신세민", role: "직원", primaryWork: "청소" }, taskSummary: { items: [{ text: "웨이트존 청소, 수건 정리" }] } };
+      const context = { dateKey: "2026-10-19", employee: { name: "문성애", role: "직원", primaryWork: "청소" }, taskSummary: { items: [{ text: "웨이트존 청소, 수건 정리" }] } };
       const first = getFitnessOperationsTip(context);
       const same = getFitnessOperationsTip(context);
       const next = getFitnessOperationsTip({ ...context, dateKey: "2026-10-20" });
@@ -7105,6 +7106,7 @@ async function checkFitnessOperationsTips(browser) {
   });
   try {
     await checkRetiredFitnessRosterFallbacks(browser);
+    await checkUnclassifiedFitnessEmployeeCanEditOwnProfileWorklog(browser);
     await checkFitnessOperationsTips(browser);
     await checkStaffParticipationManagement(browser);
     await checkRetiredStaffArchiveAndCanonicalKim(browser);
@@ -7142,7 +7144,6 @@ async function checkFitnessOperationsTips(browser) {
     await checkKimSungminBeyondFitnessReadScope(browser);
     await checkBeyondCompanyPeerWorklogSharing(browser);
     await checkReassignedFinanceEmployeeCanEditOwnProfileWorklog(browser);
-    await checkUnclassifiedFitnessEmployeeCanEditOwnProfileWorklog(browser);
     await checkFitnessTrainerCanEditOwnWorklog(browser);
     await checkFitnessManagerCanEditOwnWorklog(browser);
     await checkApprovedEmployeeWorklogEditMatrix(browser);

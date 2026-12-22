@@ -47,7 +47,7 @@ const server = require("node:child_process").spawn(
         ["profile-qa-new", "bangju-log"],
         ["bangju-finance-kimkyunghee", "bangju-log"],
         ["beyond-shared-manager", "beyond-log"],
-        ["fitness-info-shinsemin", "fitness-log"],
+        ["fitness-info-moonseongae", "fitness-log"],
         ["beyond-fitness-manager", "fitness-log"],
       ]) {
         for (const path of ["overview", "staff"]) {

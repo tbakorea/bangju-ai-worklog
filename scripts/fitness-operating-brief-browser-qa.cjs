@@ -1,13 +1,13 @@
 const assert=require('node:assert/strict'),{spawn}=require('node:child_process');
-const{chromium}=require('/Users/bangju/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+const{chromium}=require('playwright');
 const server=spawn('/usr/bin/python3',['-m','http.server','8790'],{stdio:'ignore'});
 (async()=>{let browser;try{await new Promise(r=>setTimeout(r,700));browser=await chromium.launch({headless:true,executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
 for(const width of [390,820,1440]){
  const page=await browser.newPage({viewport:{width,height:1100}});const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.route('**/*.supabase.co/**',r=>r.abort());await page.route('**/api/**',r=>r.fulfill({status:503,body:'{}'}));await page.goto('http://127.0.0.1:8790/index.html');
  const result=await page.evaluate(()=>window.eval(`(async()=>{
  const id='11111111-1111-4111-8111-111111111111';authState.user={id,email:'staff@example.invalid'};authState.session={access_token:'fixture'};
- state.profile={...defaultProfile,authUserId:id,email:'staff@example.invalid',name:'신세민',role:'직원',org:'비욘드 피트니스',workplace:'비욘드 피트니스',primaryWork:'고객응대',approvalStatus:'approved',accessPreset:'employee',permissions:{}};
- const employee={id:'profile-user',name:'신세민',role:'직원',org:'비욘드 피트니스',workplace:'비욘드 피트니스',primaryWork:'고객응대'};
+ state.profile={...defaultProfile,authUserId:id,email:'staff@example.invalid',name:'문성애',role:'직원',org:'비욘드 피트니스',workplace:'비욘드 피트니스',primaryWork:'고객응대',approvalStatus:'approved',accessPreset:'employee',permissions:{}};
+ const employee={id:'profile-user',name:'문성애',role:'직원',org:'비욘드 피트니스',workplace:'비욘드 피트니스',primaryWork:'고객응대'};
  const log={...createEmployeeLog(employee,state.profile),tasks:[],schedule:[{time:'14:00',items:[{type:'시설/청결',text:'센터 청결 점검'}]}],fitnessOps:{...createFitnessOps(),consultation:1,snsPromotion:1}};
  const make=()=>buildFitnessReportModel({dateKey:todayKey,employee,isCenter:false,log});
  const sourceDate=getPreviousCalendarDateKey(todayKey);state.dagymDaily={};state.dagymDailyAnalyses={};

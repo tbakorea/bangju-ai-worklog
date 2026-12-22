@@ -619,20 +619,22 @@ check(
 );
 
 check(
-  "fitness canonical roster includes current named staff",
+  "fitness roster preserves historical IDs and a distinct replacement",
   [
     '"fitness-info-kimyoungchae"',
     '"fitness-info-shinsemin"',
+    '"fitness-info-moonseongae"',
+    "문성애",
     "김영채",
     "신세민",
     "yckim1558@naver.com",
     "tpals2990@naver.com",
   ].every((needle) => js.includes(needle)),
-  "center report roster must include 김영채 and 신세민 as canonical fitness employees"
+  "historical slots and replacement must have distinct canonical IDs"
 );
 
 check(
-  "fitness profile mapping includes current named staff",
+  "fitness profile mapping retains historical records",
   /김영채\|yckim1558[\s\S]{0,120}fitness-info-kimyoungchae/.test(js)
     && /신세민\|tpals2990[\s\S]{0,120}fitness-info-shinsemin/.test(js),
   "approved profile records for 김영채 and 신세민 should map to their fitness worklog slots"

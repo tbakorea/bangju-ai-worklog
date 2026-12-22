@@ -693,7 +693,8 @@ const employees = [
   { id: "fitness-weekday-info", name: "주중 인포", nickname: "주중인포", org: "(주)비욘드컴퍼니 / 비욘드 피트니스", role: "인포데스크", workHours: "16:00-20:00", primaryWork: "고객응대, 센터관리" },
   { id: "fitness-weekday-info-idabin", name: "이다빈", nickname: "이다빈", org: "(주)비욘드컴퍼니 / 비욘드 피트니스", role: "인포데스크", workHours: "16:00-20:00", weeklyWorkHours: fitnessSaturdayInfoWeeklyWorkHours, primaryWork: "토요일 고객응대, 센터관리" },
   { id: "fitness-info-kimyoungchae", name: "김영채", nickname: "김영채", email: "yckim1558@naver.com", org: "(주)비욘드컴퍼니 / 비욘드 피트니스", role: "인포데스크", workHours: "10:00-18:00", weeklyWorkHours: fitnessSundayInfoWeeklyWorkHours, primaryWork: "일요일 고객응대, 센터관리", worklogStatus: "resigned", worklogParticipationMode: "auto" },
-  { id: "fitness-info-shinsemin", name: "신세민", nickname: "신세민", email: "tpals2990@naver.com", org: "(주)비욘드컴퍼니 / 비욘드 피트니스", role: "인포데스크", workHours: "10:00-18:00", primaryWork: "고객응대, 센터관리" },
+  { id: "fitness-info-shinsemin", name: "신세민", nickname: "신세민", email: "tpals2990@naver.com", org: "(주)비욘드컴퍼니 / 비욘드 피트니스", role: "인포데스크", workHours: "10:00-18:00", primaryWork: "고객응대, 센터관리", worklogStatus: "resigned", worklogParticipationMode: "auto" },
+  { id: "fitness-info-moonseongae", name: "문성애", nickname: "문성애", org: "(주)비욘드컴퍼니 / 비욘드 피트니스", role: "인포데스크", workHours: "10:00-18:00", primaryWork: "고객응대, 센터관리" },
   { id: "fitness-saturday-info", name: "토요 인포", nickname: "토요인포", org: "(주)비욘드컴퍼니 / 비욘드 피트니스", role: "토요 인포", workHours: "10:00-18:00", primaryWork: "토요일 고객응대, 센터관리" },
   { id: "fitness-sunday-info", name: "일요 인포", nickname: "일요인포", org: "(주)비욘드컴퍼니 / 비욘드 피트니스", role: "일요 인포", workHours: "10:00-18:00", primaryWork: "일요일 고객응대, 센터관리" },
   { id: "fitness-spare-1", name: "피트니스 예비", nickname: "예비", org: "(주)비욘드컴퍼니 / 비욘드 피트니스", role: "예비", workHours: "10:00-18:00", primaryWork: "운영 지원" },
@@ -701,7 +702,7 @@ const employees = [
   { id: "beyond-shared-manager", name: "공유사업부 매니저", org: "(주)비욘드컴퍼니 / 공유사업부", role: "공유사업부 매니저", primaryWork: "공유오피스, 공유창고, 고객관리" },
   { id: "beyond-spare-1", name: "비욘드 예비", org: "(주)비욘드컴퍼니", role: "예비", primaryWork: "공통 지원" },
 ];
-const fitnessEmployeeIds = ["beyond-fitness-manager", "fitness-trainer-1", "fitness-weekday-info", "fitness-weekday-info-idabin", "fitness-info-kimyoungchae", "fitness-info-shinsemin", "fitness-saturday-info", "fitness-sunday-info", "fitness-spare-1"];
+const fitnessEmployeeIds = ["beyond-fitness-manager", "fitness-trainer-1", "fitness-weekday-info", "fitness-weekday-info-idabin", "fitness-info-kimyoungchae", "fitness-info-shinsemin", "fitness-info-moonseongae", "fitness-saturday-info", "fitness-sunday-info", "fitness-spare-1"];
 const fitnessPlaceholderEmployeeIds = new Set(["fitness-weekday-info", "fitness-saturday-info", "fitness-sunday-info", "fitness-spare-1"]);
 const bangjuWorklogEmployeeIds = ["bangju-finance-manager", "bangju-finance-assistant", "bangju-finance-kimkyunghee", "construction-finance-assistant", "bangju-spare-1"];
 const beyondWorklogEmployeeIds = ["beyond-company-leader", "beyond-shared-manager", "beyond-spare-1"];
@@ -2816,7 +2817,7 @@ function normalizeWorklogParticipationMode(value = "auto") {
 }
 
 function getEmployeeWorklogParticipation(employee = {}, dateKey = getActiveDateKey()) {
-  const status = normalizeWorklogParticipationStatus(employee.worklogStatus || employee.worklog_status);
+  const status = isFormerFitnessInfo(employee) ? "resigned" : normalizeWorklogParticipationStatus(employee.worklogStatus || employee.worklog_status);
   const excludedFrom = String(employee.worklogExcludedFrom || employee.worklog_excluded_from || "").trim();
   const excludedUntil = String(employee.worklogExcludedUntil || employee.worklog_excluded_until || "").trim();
   const label = getWorklogParticipationStatusLabel(status);
@@ -2847,6 +2848,7 @@ function canViewStaffArchive() {
 }
 
 function isArchivedStaffEmployee(employee = {}) {
+  if (isFormerFitnessInfo(employee)) return true;
   const status = normalizeWorklogParticipationStatus(employee.worklogStatus || employee.worklog_status);
   const from = employee.worklogExcludedFrom || employee.worklog_excluded_from || "";
   return status === "resigned" && (!isWorklogParticipationDateKey(from) || from <= todayKey);
@@ -3959,9 +3961,21 @@ function getFitnessRosterSlotId(employee = {}) {
   return "";
 }
 
+function isFormerFitnessInfo(employee = {}) {
+  return employee.id === "fitness-info-shinsemin" || employee.mappedEmployeeId === "fitness-info-shinsemin"
+    || normalizeEmailValue(employee.email) === "tpals2990@naver.com"
+    || (isFitnessEmployeeRecord(employee) && String(employee.name || employee.nickname || "").replace(/\s/g, "") === "신세민");
+}
+
+function isMoonFitnessInfoProfile(profile = {}) {
+  return isFitnessEmployeeRecord(profile) && !isFormerFitnessInfo(profile)
+    && String(profile.name || profile.nickname || "").replace(/\s/g, "") === "문성애";
+}
+
 // Confirmed departures: suppress stale profile/log copies without deleting historical logs.
 // Do not match generic trainer/info slot IDs: those slots can be reused by new staff.
 function isDepartedFitnessStaffIdentity(employee = {}) {
+  if (isFormerFitnessInfo(employee)) return true;
   const email = normalizeEmailValue(employee.email || "");
   const profileIds = [employee.id, employee.sourceProfileId, employee.profileEmployeeId].map(value => String(value || "").replace(/^profile-/, ""));
   return ["gusrd1005@gmail.com", "yckim1558@naver.com"].includes(email)
@@ -4165,6 +4179,7 @@ function syncFitnessWritableEmployeeFromProfile() {
   let id = fitnessEmployeeIds.includes(getProfileMappedEmployeeId(profile)) ? getProfileMappedEmployeeId(profile) : "profile-user";
   const role = source;
   if (isActiveFitnessManagerEmail(email) || /박주홍|센터장|운영총괄|manager/.test(role)) id = "beyond-fitness-manager";
+  else if (isMoonFitnessInfoProfile(profile)) id = "fitness-info-moonseongae";
   else if (/홍현규|트레이너|trainer|pt|피티/.test(role)) id = "fitness-trainer-1";
   else if (/이다빈/.test(role)) id = "fitness-weekday-info-idabin";
   else if (/김영채|yckim1558/.test(role)) id = "fitness-info-kimyoungchae";
@@ -4345,6 +4360,7 @@ function getProfileMappedEmployeeId(profile = state.profile || {}) {
   if (/강정훈/.test(source) && /방주/.test(source)) return "bangju-finance-manager";
   if (/재무\s*과장|finance\s*manager/.test(source)) return "bangju-finance-manager";
   if (isActiveFitnessManagerEmail(email) || (!email && (/박주홍/.test(source) || /센터장|피트니스.*총괄|fitness.*manager/.test(source)))) return "beyond-fitness-manager";
+  if (isMoonFitnessInfoProfile(profile)) return "fitness-info-moonseongae";
   if (/홍현규|트레이너|trainer|pt|피티/.test(source)) return "fitness-trainer-1";
   if (/이다빈/.test(source)) return "fitness-weekday-info-idabin";
   if (/김영채|yckim1558/.test(source)) return "fitness-info-kimyoungchae";
@@ -4382,10 +4398,11 @@ function getOwnEditableEmployeeIdForView(view = activeView) {
 }
 
 function canEditEmployeeSlot(employeeId = "") {
-  if (!employeeId) return false;
+  if (!employeeId || employeeId === "fitness-info-shinsemin") return false;
   if (isExplicitlySignedOut()) return false;
   if (!authState.user) return false;
   if (isRepresentativeProfile()) return false;
+  if (!isProfileApproved() || isFormerFitnessInfo(state.profile) || isFormerFitnessInfo(authState.user)) return false;
   const ownEmployeeId = getProfileMappedEmployeeId() || "profile-user";
   return employeeId === ownEmployeeId;
 }
@@ -5407,6 +5424,8 @@ function getAccessibleWorklogSiteGroupIds(profile = state.profile || {}) {
 // Peer reading follows the approved site scope, independently of overview/admin access.
 function canReadEmployeeWorklog(employeeId = "") {
   if (!employeeId || isExplicitlySignedOut() || !authState.user || !isProfileApproved()) return false;
+  if (isFormerFitnessInfo(state.profile) || isFormerFitnessInfo(authState.user)) return false;
+  if (employeeId === "fitness-info-shinsemin") return canViewStaffArchive();
   if (employeeId === (getProfileMappedEmployeeId() || "profile-user")) return true;
   if (canAccessAllWorklogs()) return true;
   const groupId = getWorklogSiteGroupIdForEmployee(employeeId);
@@ -5492,7 +5511,7 @@ function getOverviewFitnessEmployeeRank(employee = {}) {
   const source = `${employee.id || ""} ${employee.mappedEmployeeId || ""} ${employee.name || ""} ${employee.nickname || ""} ${employee.email || ""} ${employee.role || ""}`.toLowerCase();
   if (/beyond-fitness-manager|박주홍|센터장/.test(source)) return 10;
   if (/fitness-trainer-1|홍현규/.test(source)) return 20;
-  if (/fitness-info-shinsemin|신세민|tpals2990/.test(source)) return 30;
+  if (/fitness-info-moonseongae|문성애/.test(source)) return 30;
   if (/fitness-weekday-info-idabin|이다빈/.test(source)) return 40;
   if (/fitness-info-kimyoungchae|김영채|yckim1558/.test(source)) return 50;
   if (/트레이너|trainer/.test(source)) return 25;
@@ -16472,7 +16491,8 @@ function hasFitnessEmployeeLogContent(log = {}) {
 function getFitnessEmployeeLogCandidateIds(employee = {}) {
   const ids = [employee.id, employee.mappedEmployeeId, getFitnessRosterSlotId(employee)].filter(Boolean);
   const source = `${employee.id || ""} ${employee.mappedEmployeeId || ""} ${employee.email || ""} ${employee.name || ""} ${employee.nickname || ""} ${employee.role || ""} ${employee.primaryWork || ""}`.toLowerCase();
-  if (/fitness-info-shinsemin|신세민|tpals2990/.test(source)) ids.push("fitness-info-shinsemin");
+  if (employee.id === "fitness-info-moonseongae" || isMoonFitnessInfoProfile(employee)) ids.push("fitness-info-moonseongae");
+  else if (/fitness-info-shinsemin|신세민|tpals2990/.test(source)) ids.push("fitness-info-shinsemin");
   else if (/fitness-info-kimyoungchae|김영채|yckim1558/.test(source)) ids.push("fitness-info-kimyoungchae");
   else if (/fitness-weekday-info-idabin|이다빈/.test(source)) ids.push("fitness-weekday-info-idabin", "fitness-weekday-info");
   else if (/fitness-saturday-info|토요|토요일/.test(source)) ids.push("fitness-saturday-info");
@@ -16942,7 +16962,7 @@ function getFitnessGuidanceEmployeeRole(employee = {}) {
   const identity = `${employee.role || ""} ${employee.name || ""} ${employee.nickname || ""}`;
   if (/센터장|박주홍|운영총괄/.test(identity)) return "manager";
   if (/트레이너|홍현규/.test(identity)) return "trainer";
-  if (/인포|데스크|신세민|이다빈|김영채/.test(identity)) return "info";
+  if (/인포|데스크|문성애|신세민|이다빈|김영채/.test(identity)) return "info";
   return "staff";
 }
 

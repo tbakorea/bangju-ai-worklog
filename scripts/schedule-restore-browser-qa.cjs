@@ -15,7 +15,7 @@ const fs = require("node:fs");
         "beyond-company-leader",
         "beyond-shared-manager",
         "beyond-fitness-manager",
-        "fitness-info-shinsemin",
+        "fitness-info-moonseongae",
       ]) {
         const page = await browser.newPage({
           viewport: { width, height: 940 },
