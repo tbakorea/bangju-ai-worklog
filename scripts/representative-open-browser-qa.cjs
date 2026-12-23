@@ -43,6 +43,13 @@ const server = require("node:child_process").spawn(
       await page.click('[data-menu-view="worklog"]');
       assert.equal(await run("activeView"), "worklog-overview");
       await run('document.querySelectorAll("dialog[open]").forEach(d=>d.close())');
+      const listDate = await run("getActiveDateKey()");
+      await page.locator('.overview-person-row:has([data-overview-employee="bangju-finance-kimkyunghee"]) strong').first().click();
+      assert.equal(await run("state.selectedEmployeeId"), "bangju-finance-kimkyunghee");
+      await run("moveSelectedDate(-1, false)");
+      assert.notEqual(await run("getActiveDateKey()"), listDate);
+      await page.click("#returnToWorklogOverviewButton");
+      assert.equal(await run("getActiveDateKey()"), listDate);
       for (const [id, view] of [
         ["profile-qa-new", "bangju-log"],
         ["bangju-finance-kimkyunghee", "bangju-log"],

@@ -8,7 +8,7 @@
     <link rel="icon" href="data:," />
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
     <link rel="dns-prefetch" href="https://cdn.jsdelivr.net" />
-    <link rel="stylesheet" href="./styles.css?v=20261219-pt" />
+    <link rel="stylesheet" href="./styles.css?v=20261223-diary" />
     <link rel="stylesheet" href="./lib/daily-desk.css?v=20261219" />
   </head>
   <body>
@@ -428,17 +428,17 @@
         <div class="worklog-sticky-context" id="worklogStickyContext">
           <div class="worklog-person-chip" id="worklogIdentityBadge" aria-live="polite"></div>
           <div class="representative-worklog-toolbar">
-            <button class="worklog-overview-exit-button" id="returnToWorklogOverviewButton" type="button" hidden>‹ 전체 업무일지로 돌아가기</button>
+            <button class="worklog-overview-exit-button" id="returnToWorklogOverviewButton" type="button" aria-label="전체 업무일지로 돌아가기" hidden>‹ 전체 업무일지</button>
           </div>
           <div class="worklog-access-toolbar" aria-label="업무일지 보기 설정">
             <nav class="worklog-page-tabs" aria-label="업무일지 페이지">
-              <button type="button" data-worklog-page-choice="common">공통 일정</button>
+              <button type="button" data-worklog-page-choice="common">공통</button>
               <button type="button" data-worklog-page-choice="daily" id="selectedWorklogTab">나의 업무일지</button>
-              <button type="button" data-worklog-page-choice="week">주간 시간표</button>
-              <button type="button" data-worklog-page-choice="month">월간 일정</button>
-              <button type="button" data-worklog-page-choice="memo">메모 관리</button>
+              <button type="button" data-worklog-page-choice="week">주간</button>
+              <button type="button" data-worklog-page-choice="month">월간</button>
+              <button type="button" data-worklog-page-choice="memo">메모</button>
               <button type="button" data-worklog-page-choice="coworker">
-                동료 업무일지 <span id="coworkerWorklogCount">0</span>
+                동료 <span id="coworkerWorklogCount">0</span>
               </button>
             </nav>
             <div class="worklog-layout-selector" role="group" aria-label="업무일지 화면 배치">
@@ -513,8 +513,8 @@
                   <button type="button" class="ai-section-button" data-section-ai="tasks">AI</button>
                   <button type="button" class="mobile-focus-done" data-mobile-focus-close aria-label="오늘의 업무 확대창 닫기">닫기</button>
                 </h3>
-                <section id="worklogRevenueRecovery" class="revenue-recovery-panel" hidden></section>
                 <div id="worklogTaskBoard" class="worklog-task-board task-board"></div>
+                <section id="worklogRevenueRecovery" class="revenue-recovery-panel" hidden></section>
               </article>
               <article class="worklog-panel worklog-schedule-panel day-schedule-panel" data-mobile-focus-panel="schedule">
                 <h3>
@@ -566,7 +566,7 @@
           <h3>업무보고</h3>
           <textarea id="employeeReport" rows="7" placeholder="오늘 진행한 업무, 완료사항, 이슈, 지원 요청을 보고 형식으로 정리합니다."></textarea>
         </article>
-        <button type="button" class="worklog-report-menu-button" id="worklogReportMenuButton">보고서</button>
+        <button type="button" class="worklog-report-menu-button" id="worklogReportMenuButton">보고서 보기</button>
       </section>
 
       <div class="worklog-report-backdrop" id="worklogReportBackdrop" hidden></div>
@@ -598,17 +598,7 @@
         <div class="worklog-person-chip fitness-person-chip" id="fitnessIdentityBadge" aria-live="polite"></div>
         <span class="worklog-save-status fitness-worklog-save-status" id="fitnessWorklogSaveStatus" aria-live="polite" hidden>저장됨</span>
         <div class="representative-worklog-toolbar fitness-overview-exit-toolbar">
-          <button class="worklog-overview-exit-button" id="returnToFitnessWorklogOverviewButton" type="button" hidden>‹ 전체 업무일지로 돌아가기</button>
-        </div>
-        <div class="fitness-coaching-row">
-          <button type="button" class="fitness-coaching-ticker" id="fitnessCoachingTicker" aria-label="AI 코칭 자세히 보기">
-            <b>AI 코칭</b>
-            <span id="fitnessCoachingTickerText">AI 코칭을 준비 중입니다.</span>
-          </button>
-          <div class="layout-mode-toggle" aria-label="화면 구성 모드">
-            <button type="button" data-layout-mode-choice="wide">Studio</button>
-            <button type="button" data-layout-mode-choice="phone">Focus</button>
-          </div>
+          <button class="worklog-overview-exit-button" id="returnToFitnessWorklogOverviewButton" type="button" aria-label="전체 업무일지로 돌아가기" hidden>‹ 전체 업무일지</button>
         </div>
         <div class="worklog-weather-row fitness-weather-row" id="fitnessWeatherRow" hidden>
           <span id="fitnessWeatherText">센터 날씨 준비 중</span>
@@ -648,12 +638,12 @@
         <section class="representative-employee-analysis" id="fitnessRepresentativeEmployeeAnalysis" aria-label="대표자 직원 근태 및 역량 분석" hidden></section>
         <article class="planner-section fitness-ops-section">
           <h3>
-            <span>업무요약</span>
-            <button type="button" id="fitnessOpsCloseButton">확인</button>
+            <span>실적 · 당일 / 월 누계</span>
+            <button type="button" id="fitnessOpsCloseButton">닫기</button>
           </h3>
-          <button type="button" class="fitness-ops-summary-button" id="fitnessOpsSummaryButton">업무요약 열기</button>
-          <div class="fitness-ops-body">
-            <section class="fitness-growth-panel" id="fitnessGrowthPanel" aria-label="개인 PT 성장과 스킬 미션" hidden></section>
+          <button type="button" class="fitness-ops-summary-button" id="fitnessOpsSummaryButton" aria-expanded="false" aria-controls="opsFields">업무요약 열기</button>
+          <div id="opsCheck" role="status" hidden></div>
+          <div class="fitness-ops-body" id="opsFields">
             <div class="fitness-ops-source-guide" aria-label="계수 표시 안내">
               <span class="is-auto">자동 집계</span>
               <span class="is-manual">작성자 확정</span>
@@ -677,6 +667,7 @@
               <label>업무 메모 <textarea data-fitness-field="shiftNote" rows="2" placeholder="수업, 상담, 계약, 홍보, 마케팅 흐름을 요약"></textarea></label>
               <label>특이사항 <textarea data-fitness-field="specialReport" rows="2" placeholder="고객 민원, 안전, 시설, 인수인계가 필요한 내용을 기록"></textarea></label>
             </div>
+            <section class="fitness-growth-panel" id="fitnessGrowthPanel" aria-label="개인 PT 성장과 스킬 미션" hidden></section>
             <section class="fitness-sns-review" aria-labelledby="fitnessSnsReviewTitle">
               <header>
                 <div><small>SNS CONTENT REVIEW</small><strong id="fitnessSnsReviewTitle">블로그·SNS 홍보 검토</strong></div>
@@ -692,29 +683,7 @@
             </section>
           </div>
         </article>
-        <article id="fitnessRevenueRecovery" class="revenue-recovery-panel" hidden></article>
-        <article class="fitness-personal-month-summary" id="fitnessPersonalMonthSummary" hidden>
-          <header>
-            <div>
-              <span>MONTHLY TOTAL</span>
-              <strong id="fitnessPersonalMonthTitle">이번 달 개인 누계</strong>
-            </div>
-            <em>선택한 날짜의 월 기준</em>
-          </header>
-          <div class="fitness-personal-month-grid" id="fitnessPersonalMonthGrid"></div>
-        </article>
         <article class="fitness-dagym-schedule-warning" id="fitnessDagymScheduleWarning" hidden aria-live="polite"></article>
-        <article class="fitness-daily-guidance-panel" id="fitnessDailyGuidancePanel" hidden>
-          <header>
-            <div>
-              <span>PREVIOUS DAY → TODAY</span>
-              <strong id="fitnessDailyGuidanceTitle">오늘 실행지침</strong>
-              <p id="fitnessDailyGuidanceSubtitle">전날자료 · 01:00 자동분석 대기</p>
-            </div>
-            <button type="button" id="fitnessGuidanceGenerateButton">오늘 지침 생성</button>
-          </header>
-          <div class="fitness-daily-guidance-list" id="fitnessDailyGuidanceList"></div>
-        </article>
         <article class="planner-section fitness-center-daily-panel" id="fitnessCenterDailyPanel" hidden>
           <div class="fitness-center-month-nav">
             <button type="button" id="fitnessCenterPrevMonthButton" aria-label="이전 달">‹</button>
@@ -873,7 +842,39 @@
         </article>
         <aside class="fitness-desktop-coworker-board" id="fitnessDesktopCoworkerBoard" aria-label="동료 업무일지" hidden></aside>
         </div>
-        <button type="button" class="fitness-report-menu-button" id="fitnessReportMenuButton">보고서</button>
+        <div class="fitness-coaching-row">
+          <button type="button" class="fitness-coaching-ticker" id="fitnessCoachingTicker" aria-label="AI 코칭 자세히 보기">
+            <b>AI 코칭</b>
+            <span id="fitnessCoachingTickerText">AI 코칭을 준비 중입니다.</span>
+          </button>
+          <div class="layout-mode-toggle" aria-label="화면 구성 모드">
+            <button type="button" data-layout-mode-choice="wide">Studio</button>
+            <button type="button" data-layout-mode-choice="phone">Focus</button>
+          </div>
+        </div>
+        <article class="fitness-daily-guidance-panel" id="fitnessDailyGuidancePanel" hidden>
+          <header>
+            <div>
+              <span>PREVIOUS DAY → TODAY</span>
+              <strong id="fitnessDailyGuidanceTitle">오늘 실행지침</strong>
+              <p id="fitnessDailyGuidanceSubtitle">전날자료 · 01:00 자동분석 대기</p>
+            </div>
+            <button type="button" id="fitnessGuidanceGenerateButton">오늘 지침 생성</button>
+          </header>
+          <div class="fitness-daily-guidance-list" id="fitnessDailyGuidanceList"></div>
+        </article>
+        <article id="fitnessRevenueRecovery" class="revenue-recovery-panel" hidden></article>
+        <article class="fitness-personal-month-summary" id="fitnessPersonalMonthSummary" hidden>
+          <header>
+            <div>
+              <span>MONTHLY TOTAL</span>
+              <strong id="fitnessPersonalMonthTitle">이번 달 개인 누계</strong>
+            </div>
+            <em>선택한 날짜의 월 기준</em>
+          </header>
+          <div class="fitness-personal-month-grid" id="fitnessPersonalMonthGrid"></div>
+        </article>
+        <button type="button" class="fitness-report-menu-button" id="fitnessReportMenuButton">보고서 보기</button>
       </section>
 
       <div class="fitness-coaching-backdrop" id="fitnessCoachingBackdrop" hidden></div>
@@ -1541,6 +1542,6 @@
     <script src="./lib/workbase-live.js?v=20261217-1"></script>
     <script src="./lib/diary-tools.js?v=20261219"></script>
     <script src="./lib/daily-desk.js?v=20261219"></script>
-    <script src="./app.js?v=20261222-fitness-info"></script>
+    <script src="./app.js?v=20261223-diary"></script>
   </body>
 </html>

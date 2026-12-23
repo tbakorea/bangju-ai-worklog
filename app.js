@@ -5901,7 +5901,7 @@ function renderOverviewCommonSheet({ group, dateKey, dateLabel }) {
           <h3>공통항목</h3>
           <p>${escapeHtml(group.title)} · 완료 ${done}/${items.length}</p>
         </div>
-        <button type="button" data-overview-common="${escapeAttr(group.id)}" data-overview-view="${escapeAttr(group.view)}">열기</button>
+        <button type="button" data-overview-common="${escapeAttr(group.id)}" data-overview-view="${escapeAttr(group.view)}" aria-label="${escapeAttr(group.title)} 공통항목 열기">열기</button>
       </header>
       <section class="overview-common-summary">
         <strong>사업장 공통 실행일정</strong>
@@ -7096,7 +7096,7 @@ function renderOverviewFitnessEmployeeSheet({ group, employee, employeeId, index
             <p>${escapeHtml(context.attendance)}</p>
           </div>
         </div>
-        <button type="button" data-overview-employee="${escapeAttr(employeeId)}" data-overview-view="${escapeAttr(group.view)}">열기</button>
+        <button type="button" data-overview-employee="${escapeAttr(employeeId)}" data-overview-view="${escapeAttr(group.view)}" aria-label="${escapeAttr(getEmployeeAdminLabel(employee))} 업무일지 열기">열기</button>
       </header>
       ${fitnessSummary}
       ${insightPanel}
@@ -7156,7 +7156,7 @@ function renderOverviewEmployeeSheet({ group, employee, employeeId, index, dayLo
           ${renderOverviewWorkStatus(context.workStatus)}
           <p>${escapeHtml(context.attendance)}</p>
         </div>
-        <button type="button" data-overview-employee="${escapeAttr(employeeId)}" data-overview-view="${escapeAttr(group.view)}">열기</button>
+        <button type="button" data-overview-employee="${escapeAttr(employeeId)}" data-overview-view="${escapeAttr(group.view)}" aria-label="${escapeAttr(getEmployeeAdminLabel(employee))} 업무일지 열기">열기</button>
       </header>
       ${insightPanel}
       ${directivePanel}
@@ -7249,7 +7249,7 @@ function renderOverviewBusinessSnapshot({ group, dateKey, dateLabel }) {
       <strong>${escapeHtml(getEmployeeAdminLabel(model.employee))}</strong>
       <em>${escapeHtml(model.hasWorklogRecord ? "작성" : "미작성")}</em>
       <em class="overview-person-shift" data-shift-status="${escapeAttr(model.workStatus.key)}" title="${escapeAttr(model.workStatus.detail)}">${escapeHtml(model.workStatus.label)}</em>
-      <button type="button" data-overview-employee="${escapeAttr(model.employeeId)}" data-overview-view="${escapeAttr(group.view)}">열기</button>
+      <button type="button" data-overview-employee="${escapeAttr(model.employeeId)}" data-overview-view="${escapeAttr(group.view)}" aria-label="${escapeAttr(getEmployeeAdminLabel(model.employee))} 업무일지 열기">열기</button>
     </li>
   `).join("");
   return `
@@ -7257,7 +7257,7 @@ function renderOverviewBusinessSnapshot({ group, dateKey, dateLabel }) {
       <header class="overview-business-header">
         <div>
           <span>${escapeHtml(dateLabel)} · ${escapeHtml(group.label)}</span>
-          <h3>${escapeHtml(group.title)}</h3>
+          <h3>${escapeHtml(group.title)} <small>작성 ${worklogCount}/${employeeCount}</small></h3>
           <p>${escapeHtml(getOverviewSiteSummary(group, dateKey))}</p>
         </div>
         <button type="button" class="overview-business-action" data-overview-filter-scope="${escapeAttr(group.id)}">사업장 보기</button>
@@ -7304,7 +7304,7 @@ function renderOverviewAllScopeBoard(groups, dateKey, dateLabel) {
     <section class="overview-all-command">
       <div>
         <span>Executive Worklog Radar</span>
-        <h3>전사업장 오늘 현황</h3>
+        <h3>기록 현황</h3>
         <p>${escapeHtml(dateLabel)} 기준 · 사업장별 직원 업무일지와 실행 신호를 한눈에 봅니다.</p>
       </div>
       <button type="button" data-view="executive">대표경영</button>
@@ -7317,19 +7317,41 @@ function renderOverviewAllScopeBoard(groups, dateKey, dateLabel) {
       <article><span>시간일정</span><strong>${scheduleTotal}건</strong><em>배치된 일정</em></article>
       <article><span>피트니스</span><strong>${paidPt}건</strong><em>유료PT</em></article>
     </section>
+    <section class="overview-all-business-board">
+      ${groups.map((group) => renderOverviewBusinessSnapshot({ group, dateKey, dateLabel })).join("")}
+    </section>
     ${renderRepresentativeSignalReportBoard(groups, dateKey)}
     ${renderRepresentativeCoachingFollowupBoard(dateKey)}
+    <details class="overview-tips"><summary>운영 점검 항목 10가지</summary>
     <section class="overview-improvement-strip" aria-label="오늘 개선 10">
       <strong>오늘 개선 10</strong>
       <div>${improvements.map((item, index) => `<span>${String(index + 1).padStart(2, "0")} ${escapeHtml(item)}</span>`).join("")}</div>
     </section>
-    <section class="overview-all-business-board">
-      ${groups.map((group) => renderOverviewBusinessSnapshot({ group, dateKey, dateLabel })).join("")}
-    </section>
+    </details>
   `;
 }
 
+let overviewReturnPoint = null;
+function returnToStaffList() {
+  const point = overviewReturnPoint;
+  overviewReturnPoint = null;
+  if (point && point.user === authState.user?.id && canAccessWorklogOverview()) {
+    state.worklogOverviewScope = point.scope;
+    if (point.date !== getActiveDateKey()) setSelectedDateKey(point.date);
+  }
+  switchView("worklog-overview");
+  if (point) requestAnimationFrame(() => {
+    if (activeView === "worklog-overview" && point.user === authState.user?.id)
+      window.scrollTo({ top: point.top, behavior: "instant" });
+  });
+}
+
 function setupWorklogOverviewInteractions(grid, dateKey) {
+  grid.querySelectorAll(".overview-person-row").forEach(row => {
+    row.addEventListener("click", event => {
+      if (!event.target.closest("button")) row.querySelector("[data-overview-employee]")?.click();
+    });
+  });
   grid.querySelectorAll("[data-overview-filter-scope]").forEach((button) => {
     button.addEventListener("click", () => {
       state.worklogOverviewScope = button.dataset.overviewFilterScope || "all";
@@ -7367,6 +7389,7 @@ function setupWorklogOverviewInteractions(grid, dateKey) {
     button.addEventListener("click", async () => {
       const requestedEmployeeId = button.dataset.overviewEmployee;
       const targetView = button.dataset.overviewView || "bangju-log";
+      overviewReturnPoint = { user: authState.user?.id, date: dateKey, scope: getActiveWorklogOverviewScope(), top: window.scrollY };
       await openOverviewEntry(requestedEmployeeId, targetView, button.dataset.overviewDate || dateKey);
     });
   });
@@ -10160,7 +10183,7 @@ function renderWorklogIdentityBadges() {
       <em>${escapeHtml(permissionLabel)}</em>
     `;
     const selectedTab = document.getElementById("selectedWorklogTab");
-    if (selectedTab) selectedTab.textContent = isOwn ? "나의 업무일지" : `${employeeLabel} 업무일지`;
+    if (selectedTab) selectedTab.textContent = isOwn ? "내 일지" : `${employeeLabel} 업무일지`;
   }
   const fitnessBadge = document.getElementById("fitnessIdentityBadge");
   if (fitnessBadge) {
@@ -15257,27 +15280,30 @@ function renderSmartNextAction(scope = "worklog", log = null) {
   const host = document.getElementById(scope === "fitness" ? "fitnessSmartNextAction" : "worklogSmartNextAction");
   if (!host) return;
   const context = getSmartNextActionContext(scope, log);
-  if (!context?.item) { host.hidden = true; host.innerHTML = ""; host.__smartRenderKey = ""; return; }
+  if (!context) { host.hidden = true; host.innerHTML = ""; host.__smartRenderKey = ""; return; }
   const { item, candidates, choice } = context;
   host.hidden = false;
-  const markup = `<div class="smart-next-action-content"><small>오늘의 다음 행동${choice.index ? ` · 다른 제안 ${choice.index + 1}/${candidates.length}` : ""}</small>
+  const markup = item ? `<div class="smart-next-action-content"><small>오늘의 다음 행동${choice.index ? ` · 다른 제안 ${choice.index + 1}/${candidates.length}` : ""}</small>
     <h3 title="${escapeAttr(item.title)}">${escapeHtml(item.title)}</h3><p title="${escapeAttr(item.reason)}">${escapeHtml(item.reason)}</p></div>
     <div class="smart-next-action-actions"><button type="button" data-smart-open>확인하기</button>${candidates.length > 1 ? '<button type="button" data-smart-alternate>다른 제안</button>' : ""}</div>
-    <p class="smart-next-action-evidence">현재 열린 본인 일지 기준${context.sourceWaiting ? " · 피트니스 추가 자료 확인 보류" : ""}</p>`;
+    <p class="smart-next-action-evidence">현재 열린 본인 일지 기준${context.sourceWaiting ? " · 피트니스 추가 자료 확인 보류" : ""}</p>` : "";
   const launch = window.DailyDesk ? '<div class="desk-launch"><button type="button" data-quick>＋ 빠른 기록</button><button type="button" data-wrap>마감</button></div>' : "";
-  const renderKey = `${context.key}:${item.id}:${markup}`;
+  const renderKey = `${context.key}:${item?.id}:${markup}`;
   if (host.__smartRenderKey === renderKey) return;
   const focusedButton = host.contains(document.activeElement) ? (document.activeElement?.hasAttribute("data-smart-alternate") ? "[data-smart-alternate]" : "[data-smart-open]") : "";
-  host.innerHTML = markup + launch; host.__smartRenderKey = renderKey;
+  host.innerHTML = launch + (item ? '<details class="next-tip"><summary>오늘의 제안</summary>' + markup + '</details>' : ""); host.__smartRenderKey = renderKey;
   host.querySelector("[data-quick]")?.addEventListener("click", () => window.DailyDesk.employee());
   host.querySelector("[data-wrap]")?.addEventListener("click", () => window.DailyDesk.employee("wrap"));
   if (focusedButton) host.querySelector(focusedButton)?.focus({ preventScroll: true });
+  if (!item) return;
   host.querySelector("[data-smart-open]").onclick = () => openSmartNextAction(scope, item.id);
   host.querySelector("[data-smart-alternate]")?.addEventListener("click", () => {
     const current = getSmartNextActionContext(scope);
     if (!current) return;
     current.choice.index = (current.choice.index + 1) % current.candidates.length;
     renderSmartNextAction(scope);
+    const tip = host.querySelector("details");
+    if (tip) tip.open = true;
   });
 }
 function openSmartNextAction(scope, itemId) {
@@ -15538,7 +15564,14 @@ function renderFitnessWorklog(log = getSelectedLog()) {
   renderFitnessDailyGuidance(page, isCenter);
   document.querySelector(".fitness-log-task-panel")?.toggleAttribute("hidden", isCenter);
   document.querySelector(".fitness-log-schedule-panel")?.toggleAttribute("hidden", isCenter);
-  document.querySelector(".fitness-ops-section")?.toggleAttribute("hidden", isCenter);
+  const opsPanel = document.querySelector(".fitness-ops-section");
+  const opsKey = JSON.stringify([authState.user?.id, page?.id, getActiveDateKey()]);
+  if (opsPanel.dataset.owner !== opsKey) {
+    opsPanel.classList.remove("is-open");
+    document.getElementById("fitnessOpsSummaryButton").setAttribute("aria-expanded", "false");
+    opsPanel.dataset.owner = opsKey;
+  }
+  opsPanel.toggleAttribute("hidden", isCenter);
   renderRepresentativeEmployeeAnalysis("fitness-log");
   applyFitnessLogPermissionState();
   if (isCenter) { renderSmartNextAction("fitness"); return; }
@@ -18201,11 +18234,14 @@ function renderWorklogSummary(log) {
       ? `다음 ${nextEntry.time} · ${compactNextSchedule}`
       : pending
         ? `미완료 ${pending}건 · 우선업무를 마무리하세요`
-        : "오늘 업무 완료 · 보고서를 정리하세요";
+        : completed && completed === tasks.length ? "업무 완료 · 보고서 확인"
+          : tasks.length ? "업무 상태 확인"
+          : (log.schedule || []).some(entry => getScheduleEntryText(entry)) ? "일정 기록 · 우선업무 없음"
+          : canEditCurrentWorklog() ? "업무나 일정을 입력하세요" : "등록된 업무·일정 없음";
   }
   if (pulse) {
     pulse.classList.remove("is-historical-weather");
-    pulse.dataset.pulseTone = pending ? "attention" : "clear";
+    pulse.dataset.pulseTone = pending ? "attention" : completed ? "clear" : "empty";
     pulse.disabled = false;
     pulse.setAttribute("aria-label", `AI 코칭 열기 · ${pulseText?.textContent || "오늘 업무 확인"}`);
   }
@@ -19094,7 +19130,7 @@ function renderInlineWorklogDirectivePanel(log = getSelectedLog()) {
   const canCompose = isRepresentativeProfile() && canIssueWorklogActionToEmployee(employeeId);
   const isOwnWorklog = !isRepresentativeProfile() && canEditEmployeeSlot(employeeId);
   const entries = getInlineWorklogDirectiveEntries(log, employee);
-  if (!canCompose && !isOwnWorklog) return null;
+  if (!canCompose && (!isOwnWorklog || !entries.length)) return null;
 
   const name = String(employee.name || employee.nickname || "직원").trim();
   const role = String(employee.role || "").trim();
@@ -21105,6 +21141,59 @@ function applyFitnessOpsFieldSourceStyle(field, log = getSelectedLog()) {
     : "시간별일정에서 자동 집계된 값이며 직접 수정할 수 있습니다.";
 }
 
+const opsEvidence = new WeakMap();
+function renderOpsCheck(log, day = opsEvidence.get(log)) {
+  if (day) opsEvidence.set(log, day);
+  const status = document.getElementById("opsCheck");
+  if (!status) return;
+  const editable = activeView === "fitness-log" && canEditCurrentWorklog("fitness-log") && isCurrentFitnessLogEditable();
+  const derived = collectFitnessOpsFromSchedule(log);
+  const differences = [];
+  document.querySelectorAll("#opsFields input[type=number][data-fitness-field]").forEach(field => {
+    const key = field.dataset.fitnessField;
+    const manual = Boolean(log.fitnessOpsManual?.[key]);
+    const actual = numberValue(log.fitnessOps?.[key]);
+    const auto = day?.evidenceCounts?.[key] ?? derived[key];
+    const label = field.closest("label");
+    const title = label.firstChild.textContent.trim();
+    if (manual && actual !== auto) differences.push(`${title} ${auto}→${actual}`);
+    field.setAttribute("aria-label", title);
+    let actions = label.parentElement.querySelector(":scope > .count-actions");
+    if (!actions) {
+      actions = document.createElement("span");
+      actions.className = "count-actions";
+      actions.innerHTML = '<button type="button" data-add>+1</button><button type="button" data-auto>자동 복원</button>';
+      actions.firstChild.setAttribute("aria-label", title + " 1건 추가");
+      actions.lastChild.setAttribute("aria-label", title + " 자동 집계로 복원");
+      // Sibling actions stay outside the label so a tap never triggers a second control.
+      const cell = document.createElement("div");
+      cell.className = "count-cell";
+      label.replaceWith(cell);
+      cell.append(label, actions);
+    }
+    actions.hidden = !editable;
+    actions.lastChild.hidden = !manual;
+    actions.onclick = event => {
+      if (!editable || activeView !== "fitness-log" || !isCurrentFitnessLogEditable()
+        || !canEditCurrentWorklog("fitness-log") || getSelectedLog() !== log || field.disabled) return;
+      if (event.target.closest("[data-add]")) {
+        if (!field.validity.valid) return field.reportValidity();
+        field.value = String(numberValue(field.value) + 1);
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      } else if (event.target.closest("[data-auto]")) {
+        log.fitnessOpsManual[key] = false;
+        log.fitnessOps[key] = auto ? String(auto) : "";
+        saveState({ input: true });
+        renderFitnessOperations(log);
+        renderFitnessDashboard();
+        scheduleInputRender("worklog-report", renderReport, 1600);
+      }
+    };
+  });
+  status.hidden = !differences.length;
+  status.textContent = differences.length ? "자동 집계 → 직접 입력 · " + differences.join(" / ") : "";
+}
+
 function renderFitnessOpsSummaryButton(log = getSelectedLog()) {
   const button = document.getElementById("fitnessOpsSummaryButton");
   if (!button) return;
@@ -21127,18 +21216,19 @@ function renderFitnessOpsSummaryButton(log = getSelectedLog()) {
   const monthlyContractTotal = ["customerNew", "customerRenewal", "dayPass", "contractOther"].reduce((sum, key) => sum + numberValue(monthOps[key]), 0);
   const monthlySnsPromotionTotal = numberValue(monthOps.snsPromotion);
   const manual = { ...createFitnessOpsManual(), ...(log.fitnessOpsManual || {}) };
+  renderOpsCheck(log, ptLedgerDay);
   const sourceClass = (...keys) => keys.some((key) => manual[key]) ? "is-manual-value" : "is-auto-value";
   const memoState = ops.shiftNote || ops.specialReport ? "메모 있음" : "메모 없음";
   button.classList.toggle("has-memo", Boolean(ops.shiftNote || ops.specialReport));
   button.innerHTML = `
-    <span class="ops-summary-title">업무요약</span>
+    <span class="ops-summary-title">${canEditCurrentWorklog("fitness-log") ? "실적 입력" : "실적 보기"} ›</span>
     <span class="ops-summary-metric ${sourceClass("ptRegular", "ptOther")}"><b>유료PT</b><strong>${paidPtTotal}/${monthlyPaidPtTotal}</strong></span>
     <span class="ops-summary-metric ${sourceClass("ptFree")}"><b>무료PT</b><strong>${freePtTotal}/${monthlyFreePtTotal}</strong></span>
     <span class="ops-summary-metric ${sourceClass("consultation")}"><b>상담</b><strong>${numberValue(ops.consultation)}/${monthlyConsultationTotal}</strong></span>
     <span class="ops-summary-metric ${sourceClass("customerNew", "customerRenewal", "dayPass", "contractOther")}"><b>계약</b><strong>${contractTotal}/${monthlyContractTotal}</strong></span>
     <span class="ops-summary-metric ${sourceClass("snsPromotion")}"><b>SNS</b><strong>${snsPromotionTotal}/${monthlySnsPromotionTotal}</strong></span>
   `;
-  button.setAttribute("aria-label", `업무요약. 오늘/월 누계 기준. 유료 PT ${paidPtTotal}/${monthlyPaidPtTotal}건, 무료 PT ${freePtTotal}/${monthlyFreePtTotal}건, 상담 ${numberValue(ops.consultation)}/${monthlyConsultationTotal}건, 계약 ${contractTotal}/${monthlyContractTotal}건, SNS 홍보 ${snsPromotionTotal}/${monthlySnsPromotionTotal}건, 홍보 마케팅 오늘 ${marketingTotal}건, ${memoState}`);
+  button.setAttribute("aria-label", `실적 상세. 당일/월 누계 기준. 유료 PT ${paidPtTotal}/${monthlyPaidPtTotal}건, 무료 PT ${freePtTotal}/${monthlyFreePtTotal}건, 상담 ${numberValue(ops.consultation)}/${monthlyConsultationTotal}건, 계약 ${contractTotal}/${monthlyContractTotal}건, SNS 홍보 ${snsPromotionTotal}/${monthlySnsPromotionTotal}건, 홍보 마케팅 오늘 ${marketingTotal}건, ${memoState}`);
 }
 
 function syncFitnessOpsFromSchedule(log = getSelectedLog()) {
@@ -28147,7 +28237,7 @@ function buildWorklogDailyReportModel(options = {}) {
     siteKey,
     address: getSiteWeatherAddress(siteKey),
     weather,
-    weatherText: weather ? `${getWeatherConditionIcon(weather)} ${formatWeatherTemperatureRange(weather)}` : "기록 없음",
+    weatherText: weather ? `${getWeatherConditionIcon(weather)} ${weather.condition || getWeatherConditionLabel(weather.weatherCode)} ${formatWeatherTemperatureRange(weather)}` : "기록 없음",
     clock: `${log.clockIn || "미기록"} ~ ${log.clockOut || "미기록"}`,
     tasks: tasks.map((task) => {
       const statusMeta = getWorklogReportTaskStatusMeta(task);
@@ -29246,7 +29336,7 @@ function buildFitnessReportModel(options = {}) {
   const weather = getWeatherRecordForSite(weatherSiteKey, dateKey);
   const weatherAddress = getSiteWeatherAddress(weatherSiteKey);
   const weatherText = weather
-    ? `${getWeatherConditionIcon(weather)} ${formatWeatherTemperatureRange(weather)}`
+    ? `${getWeatherConditionIcon(weather)} ${weather.condition || getWeatherConditionLabel(weather.weatherCode)} ${formatWeatherTemperatureRange(weather)}`
     : "기록 없음";
   const aiEnabled = !isHistoricalWorklogDate(dateKey);
   const { key: manualRoleKey, template: manualTemplate } = getFitnessReportManualTemplate(employee);
@@ -29630,9 +29720,10 @@ function renderCenterPlaybook(model) {
   const tiles=[["전일 방문",brief?.counts?.visits == null?"—":brief.counts.visits+"회"],["직전 7일 → 최근 7일",trend],["수업 일정",slots.length?sum("total")+"건":"—"],["출석 · 노쇼",slots.length?sum("completed")+" · "+sum("missed"):"—"]];
   return `<article class="center-playbook">
     <header><small>BEYOND FITNESS　/　02</small><h2>센터 운영 브리핑</h2><b>${escapeHtml(model.dateLabel)}　·　${escapeHtml(isCenter?"센터 전체":model.writer+" "+model.role)}</b></header>
-    <h3>01　다짐 운영 성과　·　${source} 마감 기준</h3>
+    <h3>01　${management && !isCenter ? "전일 다짐 브리프 · 오늘 미션" : "다짐 운영 성과"}　·　${source} 마감 기준</h3>
     <div class="cp-grid">${tiles.map(([k,v])=>`<div>${k}<strong>${v}</strong></div>`).join("")}</div>
     <small>방문은 일별 합계 · 중복 방문 포함　/　${brief?.days??"—"}/14일 확인　/　${brief?.refreshError?"재조회 실패 · 이전 결과":brief?.status==="complete"?"마감 확인":brief?.status==="partial"?"일부 수집":"마감 확인 전"} · — 미확인</small>
+    ${management && !isCenter && !operatingBrief.kpis.some(item => item.label === "전일 매출") ? "<small>전일 매출 미확인 · 월누계와 구분해 주세요.</small>" : ""}
     ${note?`<p>${escapeHtml(note)}</p>`:""}
     ${management && !isCenter ? `<div class="cp-grid">${operatingBrief.kpis.filter(item=>!item.label.includes("회원 추이")).map(item=>`<div>${escapeHtml(item.label)}<strong>${escapeHtml(item.value)}</strong></div>`).join("")}</div>` : ""}
     <h3>02　센터 전체 PT 시간표　·　${dateKey}</h3>
@@ -31136,6 +31227,7 @@ function switchView(view, options = {}) {
   }
   if (document.getElementById("dailyDesk")?.open && view !== "auth" && authState.user && isProfileApproved() && !window.DailyDesk.discard()) return;
   const requestedView = view;
+  if (["auth", "staff", "worklog-overview", "executive"].includes(view)) overviewReturnPoint = null;
   if (view === "management") view = "control";
   if (isExplicitlySignedOut() && view !== "auth") {
     view = "auth";
@@ -31933,10 +32025,10 @@ document.getElementById("nextDateButton").onclick = () => moveSelectedDate(1);
 document.getElementById("todayJumpButton").onclick = () => setSelectedDateKey(todayKey);
 document.getElementById("returnToWorklogOverviewButton")?.addEventListener("click", () => {
   resetMobileDayFocusToSplit({ blur: true });
-  switchView("worklog-overview");
+  returnToStaffList();
 });
 document.getElementById("returnToFitnessWorklogOverviewButton")?.addEventListener("click", () => {
-  switchView("worklog-overview");
+  returnToStaffList();
 });
 document.getElementById("calendarPrevYear").onclick = () => shiftCalendarYear(-1);
 document.getElementById("calendarNextYear").onclick = () => shiftCalendarYear(1);
@@ -32058,10 +32150,18 @@ document.getElementById("fitnessCenterMonthInput")?.addEventListener("change", (
   });
 }
 document.getElementById("fitnessOpsSummaryButton")?.addEventListener("click", () => {
-  document.querySelector(".fitness-ops-section")?.classList.add("is-open");
+  const panel = document.querySelector(".fitness-ops-section");
+  const opened = panel.classList.toggle("is-open");
+  document.getElementById("fitnessOpsSummaryButton").setAttribute("aria-expanded", String(opened));
+  if (opened) {
+    panel.scrollTop = 0;
+    panel.scrollIntoView({ block: "nearest" });
+  }
 });
 document.getElementById("fitnessOpsCloseButton")?.addEventListener("click", () => {
   document.querySelector(".fitness-ops-section")?.classList.remove("is-open");
+  document.getElementById("fitnessOpsSummaryButton").setAttribute("aria-expanded", "false");
+  document.getElementById("fitnessOpsSummaryButton").focus();
 });
 document.getElementById("fitnessCoachingTicker")?.addEventListener("click", openFitnessCoachingSheet);
 document.getElementById("fitnessCoachingCloseButton")?.addEventListener("click", closeFitnessCoachingSheet);
@@ -32202,9 +32302,14 @@ document.querySelectorAll("[data-fitness-field]").forEach((field) => {
     const log = getSelectedLog();
     log.fitnessOps = { ...createFitnessOps(), ...(log.fitnessOps || {}) };
     log.fitnessOpsManual = { ...createFitnessOpsManual(), ...(log.fitnessOpsManual || {}) };
+    if (field.type === "number" && !field.validity.valid) {
+      field.reportValidity();
+      return;
+    }
     log.fitnessOpsManual[event.target.dataset.fitnessField] = true;
     log.fitnessOps[event.target.dataset.fitnessField] = event.target.value;
     applyFitnessOpsFieldSourceStyle(event.target, log);
+    if (field.type === "number") renderOpsCheck(log);
     promptAttendanceBeforeWorklogInput(log, event.target.value);
     saveState({ input: true });
     scheduleInputRender("fitness-ops-derived", () => {

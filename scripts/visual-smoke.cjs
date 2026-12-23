@@ -4835,8 +4835,8 @@ async function checkFitnessCenterReportConfirmation(browser) {
       priorManagerLog.fitnessOpsManual = { ...createFitnessOpsManual(), ptRegular: true, ptFree: true };
       state.dagymDaily = {
         ...(state.dagymDaily || {}),
-        "2026-07-23": { ...createDagymDailyRecord("2026-07-23"), status: "closed", visits: "110", newMembers: "4", renewals: "8", expiring: "9", ptBookings: "8", noShows: "1", sales: "1500000", closedAt: "2026-07-23T14:00:00.000Z" },
-        "2026-07-24": { ...createDagymDailyRecord("2026-07-24"), status: "closed", visits: "95", newMembers: "2", renewals: "3", expiring: "12", ptBookings: "9", noShows: "3", sales: "900000", closedAt: "2026-07-24T14:00:00.000Z" }
+        "2026-07-23": { ...createDagymDailyRecord("2026-07-23"), status: "closed", domains: { sales: { period: "daily" } }, visits: "110", newMembers: "4", renewals: "8", expiring: "9", ptBookings: "8", noShows: "1", sales: "1500000", closedAt: "2026-07-23T14:00:00.000Z" },
+        "2026-07-24": { ...createDagymDailyRecord("2026-07-24"), status: "closed", domains: { sales: { period: "daily" } }, visits: "95", newMembers: "2", renewals: "3", expiring: "12", ptBookings: "9", noShows: "3", sales: "900000", closedAt: "2026-07-24T14:00:00.000Z" }
       };
       state.fitnessDailyGuidance = {
         ...(state.fitnessDailyGuidance || {}),
@@ -4872,6 +4872,7 @@ async function checkFitnessCenterReportConfirmation(browser) {
           fetchedAt: new Date().toISOString()
         }
       };
+      weatherRemoteDates.add(authState.user.id + "::2026-07-24");
       const dabinLog = getEmployeeLogForDate("fitness-weekday-info", "2026-07-24");
       dabinLog.clockIn = "16:00";
       dabinLog.clockOut = "20:00";
@@ -5122,7 +5123,7 @@ async function checkFitnessCenterReportConfirmation(browser) {
     || !reportState.commandText.includes("계약 성과")
     || !reportState.commandText.includes("회원 전환")
     || !reportState.commandText.includes("즉시 확인")
-    || !reportState.commandText.includes("2/4")
+    || !reportState.commandText.includes("출결 완결2/3")
     || reportState.commandKpiCount !== 4
     || reportState.commandActionCount !== 3
     || reportState.monthlyLegendCount !== 2
@@ -5169,7 +5170,7 @@ async function checkFitnessCenterReportConfirmation(browser) {
       report: rect(report),
       previewOverflowX: preview ? getComputedStyle(preview).overflowX : "",
       previewScrollLeft: preview?.scrollLeft || 0,
-      scale: Number.parseFloat(getComputedStyle(preview).getPropertyValue("--fitness-report-scale") || "0"),
+      scale: report?.offsetWidth ? report.getBoundingClientRect().width / report.offsetWidth : 0,
     };
   });
   const galaxyTolerance = 1.5;
