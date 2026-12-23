@@ -7639,7 +7639,7 @@ function renderPulse(target) {
   const avg = prior.length ? (prior.reduce((n,d) => n + d.count, 0) / prior.length).toFixed(1) : "";
   const ready = hasVisibleWorklogRemoteReadSince(day, Date.now() - 120000);
   const heading = day === formatDateKey(new Date()) ? "오늘의 운영 현황" : "선택일 운영 현황";
-  const expanded = host.querySelector("details")?.open;
+  const expanded = host.querySelector("details")?.open ?? (target === "executive" ? false : undefined);
   host.innerHTML = `
     <div class="pulse-head"><div><small>BEYOND OS　 /　 ${escapeHtml(day)}</small>
       <h2>${blocks.length ? `지원·보류 확인 ${blocks.length}명` : heading}</h2></div>
@@ -7663,6 +7663,20 @@ function renderPulse(target) {
       <button type="button" data-week ${history?.loading ? "disabled" : ""}>${history?.loading ? "조회 중…" : dates.length ? "다시 조회" : "7일 추이 보기"}</button></div>
     ${dates.length ? `<div class="pulse-bars">${dates.map(d => `<div><b>${d.count ?? "–"}</b><i style="height:${Math.max(2, 54 * d.count / (rows.length || 1))}px"></i>${d.date.slice(5).replace("-", "/")}</div>`).join("")}</div>
       <small>선택일 명단 기준 기록 인원 · ${avg ? `직전 ${prior.length}일 평균 ${avg}명` : "비교 자료 없음"} · – 조회 실패<br>휴무와 근무 편성에 따라 달라질 수 있습니다.</small>` : ""}`;
+  if (target === "executive") {
+    const desk = host.querySelector("[data-desk]");
+    desk.textContent = "경영 브리핑 ↗";
+    desk.setAttribute("aria-label", "경영 브리핑 · 기록 검색 · 목표 계산");
+    const links = document.createElement("div");
+    links.className = "exec-links";
+    links.append(desk, host.querySelector("[data-week]"), host.querySelector("[data-surface]"));
+    host.append(links);
+    const stats = host.querySelectorAll(".pulse-grid strong");
+    for (const [i, part, all] of [[0,written,rows.length],[1,done,total]]) {
+      stats[i].innerHTML = `${part}<small> / ${all}${i ? "건" : "명"}</small>`;
+      stats[i].parentElement.style.setProperty("--ratio", (all ? 100 * part / all : 0) + "%");
+    }
+  }
   host.onclick = event => {
     const button = event.target.closest("button");
     if (!button || activeView !== target || !canAccessControlTower() || !isProfileApproved() || day !== getActiveDateKey()) return;
@@ -7964,7 +7978,7 @@ function renderExecutiveWorklog() {
             ${[["?", "?"], ["A", "A"], ["B", "B"], ["C", "C"], ["진행중", "진행중"], ["위임", "위임"], ["연기", "연기"], ["취소", "취소"]].map(([value, label]) => `<option value="${value}" ${getPriorityValue(task) === value ? "selected" : ""}>${label}</option>`).join("")}
           </select>
           <div class="executive-task-field">
-            <span class="executive-task-text-wrap"><input type="text" data-executive-task-text="${refIndex}" value="${escapeAttr(task.text || "")}" placeholder="예: 14:30 거래처 미팅" title="시간을 함께 입력하면 시간별일정에 자동으로 표시됩니다" /></span>
+            <span class="executive-task-text-wrap"><input type="text" data-executive-task-text="${refIndex}" value="${escapeAttr(task.text || "")}" placeholder="예: 14:30 회의" aria-label="${refIndex + 1}번 우선업무" title="시간을 함께 입력하면 시간별일정에 자동으로 표시됩니다" /></span>
             ${task.status === "위임" ? renderExecutiveTaskDelegateControl(task, log, refIndex) : ""}
             ${renderExecutiveTaskActionControl(task, refIndex)}
           </div>
@@ -8019,6 +8033,8 @@ function renderExecutiveWorklog() {
         if (!task) return;
         task.text = input.value;
         syncExecutiveTaskTimeHintToSchedule(task, editableRef.log);
+        refreshExecutiveSchedule(true);
+        if (section.querySelector(".executive-weekly-panel").open) renderExecutiveWeeklyBoard();
         if (task.status === "위임" && task.delegatedToId) {
           syncDelegatedTaskToRecipient(task, editableRef.log, task.delegatedToId, {
             executive: true,
@@ -8036,7 +8052,8 @@ function renderExecutiveWorklog() {
         syncExecutiveTaskTimeHintToSchedule(task, editableRef.log);
         editableRef.log.updatedAt = new Date().toISOString();
         saveState({ fastSave: true });
-        renderExecutiveWorklog();
+        const summary = getExecutiveWorklogSummary(log, { includeCarryover: true });
+        if (completion) completion.textContent = `${summary.completed}/${summary.total}`;
       });
     });
     taskBoard.querySelectorAll("[data-executive-task-delegate]").forEach((input) => {
@@ -8103,15 +8120,28 @@ function renderExecutiveWorklog() {
       });
     });
   }
-  if (scheduleBoard) {
+  // A blur happens before the next click. Preserve the destination input and its focus.
+  function refreshExecutiveSchedule(reuse = false) {
+    if (!scheduleBoard) return;
+    const rows = scheduleBoard.querySelectorAll("[data-executive-schedule-time]");
+    if (reuse && rows.length === log.schedule.length && log.schedule.every((entry, i) =>
+      rows[i].dataset.executiveScheduleTime === entry.time)) {
+      rows.forEach((row, i) => {
+        row.querySelector("input").value = log.schedule[i].text;
+        row.querySelector("button").disabled = !log.schedule[i].text;
+      });
+      return;
+    }
     scheduleBoard.innerHTML = log.schedule.map((entry, index) => `
-      <div class="executive-schedule-row" data-executive-schedule-time="${escapeAttr(entry.time)}"><b>${escapeHtml(entry.time)}</b><input type="text" data-executive-schedule-text="${index}" value="${escapeAttr(entry.text || "")}" placeholder="시간별 실행 메모" /><button type="button" data-executive-schedule-remove="${index}" aria-label="${escapeAttr(entry.time)} 일정 삭제" ${entry.text ? "" : "disabled"}>×</button></div>
+      <div class="executive-schedule-row" data-executive-schedule-time="${escapeAttr(entry.time)}"><b>${escapeHtml(entry.time)}</b><input type="text" data-executive-schedule-text="${index}" value="${escapeAttr(entry.text || "")}" aria-label="${escapeAttr(entry.time)} 일정" placeholder="일정 입력" /><button type="button" data-executive-schedule-remove="${index}" aria-label="${escapeAttr(entry.time)} 일정 삭제" ${entry.text ? "" : "disabled"}>×</button></div>
     `).join("");
     scheduleBoard.querySelectorAll("[data-executive-schedule-text]").forEach((input) => {
       input.addEventListener("input", () => {
         const entry = log.schedule[Number(input.dataset.executiveScheduleText)];
         if (!entry) return;
         entry.text = input.value;
+        if (section.querySelector(".executive-weekly-panel").open) renderExecutiveWeeklyBoard();
+        input.closest(".executive-schedule-row").querySelector("button").disabled = !entry.text;
         log.updatedAt = new Date().toISOString();
         saveState({ input: true });
       });
@@ -8132,6 +8162,7 @@ function renderExecutiveWorklog() {
       });
     });
   }
+  refreshExecutiveSchedule();
   refreshCurrentTimeIndicators();
   if (memo) {
     memo.value = log.memo || "";
@@ -8209,11 +8240,16 @@ function renderExecutiveManagement() {
     ["수익 행동", `${revenueExecutionCount}건`, memberOutreachState.loaded ? `영업 ${salesActions} · 후속 ${memberFollowupCount}` : "영업·고객", "customer", "상담, 영업, 동의 회원 후속 신호로 이동합니다."],
     ["주간 액션", `${fitnessOps.ptRegular + fitnessOps.ptOther}건`, "PT·운영", "pt", "이번 주 대표 경영 액션 보드로 이동합니다."],
   ];
-  document.getElementById("executiveKpiGrid").innerHTML = kpis.map(([label, value, meta, target, title]) => `
-    <button type="button" data-executive-jump="${escapeAttr(target)}" title="${escapeAttr(title)}">
-      <span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong><em>${escapeHtml(meta)}</em>
-    </button>
-  `).join("");
+  for (const [label, value, meta, target, title] of kpis) {
+    const button = document.querySelector(`#executiveKpiGrid [data-executive-jump="${target}"]`);
+    const unit = {customer:"활동 ", tasks:"미완료 ", pt:"PT "}[target] || "";
+    button.querySelector("strong").textContent = unit + value;
+    button.title = title;
+    button.setAttribute("aria-label", [button.querySelector("span").textContent, label, value, meta].join(" · "));
+    const content = button.closest("header").nextElementSibling;
+    button.setAttribute("aria-controls", content.id);
+    button.closest("header").querySelector("em").dataset.metric = meta;
+  }
 
   const agenda = buildExecutiveAgenda({ staffRows, siteRows, fitnessOps, taskTotal, completedTotal, salesActions, memberOutreach, operatingScore });
   const warnAgendaCount = agenda.filter((item) => item.level === "warn").length;
@@ -8303,24 +8339,40 @@ function setExecutiveSectionAlert(sectionId, isAlert) {
   if (section) section.dataset.alert = isAlert ? "true" : "false";
 }
 
-function openExecutiveSection(sectionId = "intervention") {
-  document.querySelectorAll("[data-executive-section]").forEach((section) => {
-    section.classList.toggle("is-open", section.dataset.executiveSection === sectionId);
+function selectExecutivePage(page) {
+  document.getElementById("execOverview").hidden = page !== "overview";
+  document.getElementById("execPersonal").hidden = page !== "personal";
+  document.querySelectorAll("[data-exec-page]").forEach(button => {
+    button.setAttribute("aria-pressed", String(button.dataset.execPage === page));
   });
-  const target = document.querySelector(`[data-executive-section="${CSS.escape(sectionId)}"]`);
-  target?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+document.querySelector("#execPersonal .executive-weekly-panel").ontoggle = event => {
+  if (event.target.open && isRepresentativeProfile()) renderExecutiveWeeklyBoard();
+};
+
+document.querySelectorAll("[data-exec-page]").forEach(button => {
+  button.onclick = () => selectExecutivePage(button.dataset.execPage);
+});
+
+function openExecutiveSection(sectionId) {
+  document.querySelectorAll("[data-executive-section]").forEach(section => {
+    const active = section.dataset.executiveSection === sectionId;
+    section.classList.toggle("is-open", active);
+    section.querySelector("[data-executive-jump]").setAttribute("aria-expanded", String(active));
+  });
 }
 
 function setupExecutiveInteractions() {
-  document.querySelectorAll("[data-executive-jump]").forEach((button) => {
-    button.onclick = () => openExecutiveSection(button.dataset.executiveJump || "intervention");
-  });
-  document.querySelectorAll("[data-executive-toggle]").forEach((header) => {
-    header.onclick = () => {
-      const sectionId = header.dataset.executiveToggle || "intervention";
-      const section = document.querySelector(`[data-executive-section="${CSS.escape(sectionId)}"]`);
-      if (section?.classList.contains("is-open")) section.classList.remove("is-open");
-      else openExecutiveSection(sectionId);
+  document.querySelectorAll("[data-executive-jump]").forEach(button => {
+    button.onclick = () => {
+      const expanding = button.getAttribute("aria-expanded") !== "true";
+      openExecutiveSection(expanding ? button.dataset.executiveJump : null);
+      if (expanding && button.getBoundingClientRect().bottom > innerHeight - 180) {
+        button.scrollIntoView({ block: "start" });
+      } else if (expanding) {
+        button.scrollIntoView({ block: "nearest" });
+      }
     };
   });
   document.querySelectorAll("[data-executive-member-outreach]").forEach((button) => {
@@ -31244,6 +31296,7 @@ function switchView(view, options = {}) {
   if (view === "control" && !canAccessControlTower()) view = getUserWorklogView();
   if (view === "executive" && !(isRepresentativeProfile() || hasProfilePermission("executiveRoom"))) view = getUserWorklogView();
   if (view === "premium" && !canAccessPremiumOperations()) view = getUserWorklogView();
+  if (view === "executive" && activeView !== view) selectExecutivePage("overview");
   const previousDate = getActiveDateKey();
   if (view === "worklog") view = resolveDiaryNavigation(options.openDiary);
   view = view === "today" ? "bangju-log" : view;

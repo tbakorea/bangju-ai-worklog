@@ -1,0 +1,180 @@
+/* Executive home. All layout rules stop at the executive view. */
+body[data-active-view="executive"] {
+  background:#f5f6f3; --ink:#142f2b; --line:#e1e7e2;
+}
+body[data-active-view="executive"] .worklog-shell {
+  background:none; border:none; padding:0; box-shadow:none; max-width:1200px; width:100%; margin:auto;
+}
+#view-executive.is-active {
+  background:transparent; border:0; padding:0; gap:0; color:var(--ink); letter-spacing:-.025em;
+}
+#view-executive .executive-hero {
+  top:env(safe-area-inset-top,0); border:0; border-radius:0; min-height:0; background:#103a32;
+  padding:10px 22px!important; gap:6px!important; grid-template-columns:1fr auto!important;
+  box-shadow:0 1px 0 #112a2214;
+}
+#view-executive .executive-hero-copy {display:flex;gap:10px;align-items:center}
+#view-executive .executive-hero-copy h2 {font-size:21px;letter-spacing:-.05em;line-height:1.3;margin:0}
+#executiveAccessLabel, #execPersonal header div>span, #execPersonal .executive-personal-worklog-header small {display:none}
+#view-executive .executive-hero-actions {
+  display:flex!important; width:auto!important; gap:4px!important;align-items:center;justify-content:center!important
+}
+#view-executive .executive-hero-actions>button:not(.global-command-button) {
+  border:none!important; margin:0; box-shadow:none; color:white; border-radius:12px;
+  min-width:0!important; width:auto; min-height:44px; padding:0 10px; background:none;font-weight:650
+}
+#view-executive #executiveDateButton {font-size:17px!important;letter-spacing:-.025em}
+#view-executive #executiveMenuButton {width:54px;height:46px;background:#ffffff19;font-size:14px}
+#view-executive #executiveTodayButton {color:var(--ink);background:#eef4ed}
+#view-executive #executiveTodayButton.is-weather-today {width:148px; min-height:56px!important}
+#view-executive .executive-hero-actions>button:hover {background-color:#ffffff20}
+#executiveBody:not([hidden]) {display:block;padding:0 22px 42px}
+#executiveBody[hidden],#execOverview[hidden],#execPersonal[hidden],#execPersonal [hidden] {display:none!important}
+.exec-switch {display:flex;gap:28px;margin:0 0 18px;border-bottom:1px solid var(--line)}
+.exec-switch button {
+  background:none; color:#667873; min-height:54px; border:none; border-bottom:3px solid transparent;
+  border-radius:0; padding:4px 2px 0; font-size:16px; font-weight:650;box-shadow:none
+}
+.exec-switch [aria-pressed=true] {color:#0c5845;border-color:currentColor;font-weight:800}
+#execOverview {display:grid; grid-template-columns:minmax(0, .95fr) minmax(0, 1.05fr);gap:24px;align-items:start}
+#executivePulse:not(:empty) {
+  display:grid; gap:18px; min-width:0; padding:24px; margin:0; background:#103f35;
+  background-image:repeating-radial-gradient(ellipse 180px 140px at 105% -12%, transparent 0 10px,#d6ecd010 11px,transparent 12px 15px),linear-gradient(130deg,#103b33,#195446);
+  border:none; border-radius:22px;box-shadow:0 8px 22px #163f3410; color:white
+}
+#executivePulse .pulse-head small {display:none}
+#executivePulse .pulse-head h2 {font-size:20px;margin:0;font-weight:730}
+#executivePulse .pulse-grid {display:grid;grid-template-columns:1fr 1fr .84fr;margin:0;gap:18px}
+#executivePulse .pulse-grid>div {padding:0;border:0;background:none}
+#executivePulse .pulse-grid small {font-size:13px;color:#d4e7de;font-weight:500}
+#executivePulse .pulse-grid strong {display:block; font-size:30px;color:white;line-height:1.35;white-space:nowrap;font-variant-numeric:tabular-nums}
+#executivePulse .pulse-grid>div::after {content:"";display:block;height:3px;border-radius:8px;margin-top:8px;background:linear-gradient(90deg,#a3e6cd var(--ratio,0%),#ffffff26 0)}
+#executivePulse .pulse-sites {display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:0}
+#executivePulse .pulse-sites button {display:grid;justify-items:start;gap:4px;padding:10px;border:none;border-radius:10px;font-weight:550;font-size:13px;letter-spacing:-.04em}
+#executivePulse .pulse-sites b {font-size:16px;color:white}
+#executivePulse .pulse-foot, #executivePulse details {margin:0;padding:0}
+#executivePulse .pulse-foot small {font-size:12px;line-height:1.45}
+.exec-links {display:flex;justify-content:space-between;gap:4px;border-top:1px solid #ffffff30}
+#executivePulse .exec-links button {background:none;color:white;padding:6px 0 0;border:0;font-size:14px;min-height:40px;letter-spacing:-.035em}
+#executivePulse button:hover {text-decoration:underline}
+#executiveKpiGrid {min-width:0; background:white; border-radius:20px; padding:6px 20px}
+#executiveKpiGrid h2 {font-size:19px;margin:14px 0 10px}
+#executiveKpiGrid .executive-board-grid {display:contents}
+#executiveKpiGrid [data-executive-section] {display:block;margin:0;padding:0;background:none;border:0;border-top:1px solid var(--line);border-radius:0;box-shadow:none}
+#executiveKpiGrid [data-executive-toggle] {display:block;padding:0;margin:0;border:0;background:none}
+#executiveKpiGrid [data-executive-jump] {
+  display:grid;grid-template-columns:24px 1fr auto 14px;align-items:center;gap:12px;width:100%;min-height:61px;
+  margin:0;padding:0;text-align:left;color:var(--ink);background:none;border:none;box-shadow:none;scroll-margin-top:115px
+}
+#executiveKpiGrid [data-executive-jump] svg {stroke:#357768;stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round;fill:none}
+#executiveKpiGrid [data-executive-jump] span {font-size:16px;font-weight:650;color:inherit;letter-spacing:-.035em}
+#executiveKpiGrid [data-executive-jump] span:after {content:none}
+#executiveKpiGrid [data-executive-jump] strong {white-space:nowrap;color:#37695c;font-size:15px}
+#executiveKpiGrid [data-alert=true] [data-executive-jump] strong {color:#a95423}
+#executiveKpiGrid [data-executive-jump]:after {content:"";width:7px;height:7px;border:solid #81938d;border-width:0 1.6px 1.6px 0;transform:rotate(45deg)}
+#executiveKpiGrid [aria-expanded=true]:after {transform:rotate(225deg)}
+#executiveKpiGrid [data-executive-toggle] em {display:none}
+#executiveKpiGrid .is-open [data-executive-toggle] em {display:inline-flex;margin-bottom:12px}
+#executiveKpiGrid [data-executive-toggle] em:before {content:attr(data-metric) "　·　"}
+#executiveKpiGrid .is-open>:last-child {margin-bottom:16px}
+#executiveAgendaList article {background:#f6f8f6;border:0;border-radius:12px}
+#executiveAgendaList article strong {display:block;margin-bottom:4px}
+#execPersonal {margin:0;padding:0;box-shadow:none;background:none;border:0}
+#execPersonal .executive-personal-worklog-header {align-items:center;display:flex;flex-wrap:wrap;gap:10px}
+#execPersonal .executive-worklog-modebar {flex:1;max-width:420px}
+#execPersonal .executive-personal-worklog-daily {grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:start}
+#execPersonal .executive-weekly-panel {grid-column:1/-1}
+#execPersonal summary {padding:12px 0;cursor:pointer;font-size:15px;color:#306a5b;font-weight:700}
+#execPersonal .executive-weekly-board {grid-template-columns:repeat(7,minmax(0,1fr))}
+#execPersonal :is(.executive-personal-worklog-panel,.executive-personal-worklog-memo) {grid-column:auto;background:white;border:0;box-shadow:none;border-radius:18px;min-height:0;padding:16px}
+#execPersonal h4 {font-size:17px;white-space:nowrap}
+#execPersonal article header {flex-wrap:wrap;gap:6px}
+#execPersonal .executive-schedule-panel header small {font-size:12px;line-height:1.4}
+#execPersonal input:not([type=checkbox]),#execPersonal textarea,#execPersonal select {font-size:16px;min-height:41px}
+#execPersonal .executive-add-task-button {min-height:44px;background:#eaf3ee;color:#125040;font-size:15px}
+@media(max-width:1050px) {
+  #execPersonal .executive-personal-worklog-daily {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #execPersonal .executive-weekly-board {grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media(max-width:900px) {
+  #execOverview {grid-template-columns:1fr;gap:16px}
+}
+@media(max-width:759px) {
+  #view-executive .executive-hero {grid-template-columns:1fr!important;padding:2px 12px 7px!important;gap:2px!important}
+  #view-executive .executive-hero-copy h2 {font-size:18px}
+  #view-executive .executive-hero-copy svg {width:21px;height:21px}
+  #view-executive .executive-hero-actions {width:100%!important;position:static!important;gap:6px!important}
+  #view-executive .executive-hero-actions>button:not(.global-command-button) {padding:0 4px}
+  #view-executive #executiveDateButton {font-size:clamp(14px,4vw,17px)!important;flex:auto}
+  #view-executive #executiveTodayButton.is-weather-today {width:76px;min-height:44px!important}
+  #view-executive #executiveMenuButton {width:48px}
+  #executiveBody:not([hidden]) {padding:0 14px 32px}
+  .exec-switch {margin-bottom:14px}
+  #executivePulse:not(:empty) {gap:13px;padding:18px 16px 10px;border-radius:18px}
+  #executivePulse .pulse-grid {gap:10px}
+  #executivePulse .pulse-grid strong {font-size:26px}
+  #executivePulse .pulse-sites button {padding:10px 7px;font-size:clamp(11px,3.3vw,14px)}
+  #executiveKpiGrid {padding:4px 16px}
+  #executiveKpiGrid [data-executive-jump] {min-height:55px;gap:8px}
+  #execPersonal .executive-personal-worklog-daily {grid-template-columns:1fr}
+  #execPersonal .executive-weekly-board {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #executivePersonalWorklogTitle {display:none}
+}
+#executivePulse {grid-column:auto}
+#executiveKpiGrid [data-executive-jump] span {grid-column:auto}
+#execPersonal #executiveAddTaskButton {border:0;border-radius:10px}
+body[data-active-view="executive"] {
+  padding:env(safe-area-inset-top,0) env(safe-area-inset-right,0) env(safe-area-inset-bottom,0) env(safe-area-inset-left,0)!important;
+}
+body[data-active-view="executive"] main.worklog-shell:has(#view-executive) {
+  padding:0!important; width:100%!important;max-width:1180px!important;margin:0 auto!important;
+}
+#view-executive .executive-hero-actions>#executiveMenuButton {order:1}
+#view-executive .executive-hero-actions>#globalCommandButton {font-size:0!important;color:#134338!important;display:inline-flex;justify-content:center}
+#view-executive #globalCommandButton>* {display:none}
+#view-executive .executive-hero-copy {white-space:nowrap}
+#execOverview:has(#executivePulse:empty) {grid-template-columns:1fr}
+@media(min-width:901px){
+  #executivePulse:not(:empty) {gap:23px;padding:28px}
+  #executivePulse .pulse-grid strong {font-size:36px}
+  #executivePulse .pulse-sites button {padding:14px}
+}
+#execPersonal .executive-worklog-modebar {display:grid;grid-template-columns:repeat(3,1fr)}
+#execPersonal .executive-worklog-modebar button {min-height:40px}
+#view-executive .executive-hero-actions>#globalCommandButton {align-items:center;grid-template-rows:1fr}
+#view-executive .executive-hero-actions>#globalCommandButton:before {content:"찾기";font-size:13px}
+#view-executive #executivePulse .pulse-grid>div:last-child::after {background:none}
+#view-executive #executivePulse .pulse-grid>div:last-child strong {color:#f6e3b4}
+#executiveKpiGrid [data-executive-jump]:hover {color:#04755b}
+#view-executive :is(input,textarea,select,summary,button) {scroll-margin-top:110px}
+#execPersonal .executive-schedule-row button, #execPersonal .executive-task-remove {min-height:40px}
+@media(max-width:759px) {
+  #view-executive .executive-hero-copy {min-height:44px}
+  #view-executive .executive-hero-actions>#executiveMenuButton {position:absolute;top:1px;right:12px;height:44px!important;border:none!important;box-shadow:none!important;background:none!important;color:white!important}
+  #view-executive .executive-hero-actions>button.dashboard-date-arrow {min-width:40px!important}
+  #view-executive #executiveDateButton {flex:1;min-width:0!important}
+  #view-executive #executiveTodayButton.is-weather-today {min-width:68px!important;flex:none}
+  #view-executive #globalCommandButton {display:none!important}
+  #execPersonal .executive-worklog-modebar {max-width:100%}
+  #execPersonal .executive-personal-worklog-panel {padding:12px}
+  #execPersonal .executive-task-row {grid-template-columns:22px 55px minmax(0,1fr) 24px;gap:4px}
+}
+
+#execPersonal label[for=executiveMemo], #executiveAccessLabel, #executivePersonalWorklogTitle {
+  display:block;position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap
+}
+#execPersonal .executive-personal-worklog-header>div {position:absolute}
+#execPersonal .executive-worklog-modebar {margin-inline:auto}
+#execPersonal .executive-schedule-panel header {display:grid;grid-template-columns:1fr}
+#execPersonal .executive-schedule-panel header small {text-align:left}
+#execPersonal .executive-task-text-wrap input {padding-inline:7px}
+#execPersonal .executive-weekly-day {min-width:0}
+#execPersonal .executive-weekly-day em {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#view-executive .executive-hero {background:#103a32!important}
+#view-executive #executiveTodayButton {border:0!important;box-shadow:none!important;border-radius:12px!important}
+#executivePulse .pulse-grid strong small {margin-left:3px}
+#executivePulse .pulse-sites button {word-break:keep-all}
+@media(max-width:759px) {
+  #view-executive .executive-hero-actions>#executiveMenuButton::before {content:"";display:inline-block;width:13px;height:6px;border-block:1.5px solid currentColor;margin-right:5px}
+  #view-executive .executive-hero-actions>#executiveMenuButton {width:62px;display:flex!important;flex-flow:row nowrap;align-items:center;justify-content:center;gap:0}
+}
