@@ -1809,7 +1809,7 @@ function normalizeState() {
   Object.entries(state.executiveWorklogs).forEach(([dateKey, log]) => {
     state.executiveWorklogs[dateKey] = normalizeExecutiveWorklog(log, dateKey);
   });
-  state.executiveWorklogMode = ["daily", "week", "month"].includes(state.executiveWorklogMode)
+  state.executiveWorklogMode = ["daily", "week", "month", "year"].includes(state.executiveWorklogMode)
     ? state.executiveWorklogMode
     : "daily";
   state.fitnessCalendarMode = ["daily", "week", "month"].includes(state.fitnessCalendarMode)
@@ -7793,7 +7793,7 @@ function confirmWorklogEventDeletion(message = "삭제한 항목은 되돌리기
 
 function setExecutiveWorklogMode(mode = "daily") {
   if (!isRepresentativeProfile()) return;
-  state.executiveWorklogMode = ["daily", "week", "month"].includes(mode) ? mode : "daily";
+  state.executiveWorklogMode = ["daily", "week", "month", "year"].includes(mode) ? mode : "daily";
   saveState({ fastSave: true });
   renderExecutiveWorklog();
 }
@@ -7849,51 +7849,105 @@ function renderExecutiveWeeklyBoard() {
   });
 }
 
+function executivePlanWeek(keys, selected) {
+  let total = 0, completed = 0, schedules = 0;
+  const rows = keys.map(key => {
+    const log = state.executiveWorklogs?.[key] || {};
+    const summary = getExecutiveWorklogSummary(log);
+    total += summary.total;
+    completed += summary.completed;
+    schedules += summary.schedules;
+    const date = parseDateKey(key);
+    const items = [
+      ...getCalendarDayMeta(key).holidayLabels.map(text => ["종일", text]),
+      ...(log.schedule || []).filter(row => row.text?.trim()).map(row => [row.time, row.text]),
+      ...(log.tasks || []).filter(row => row.text?.trim()).map(row => [row.priority === "?" ? "업무" : row.priority, row.text]),
+      ...(log.memo?.trim() ? [["메모", log.memo]] : []),
+    ];
+    return `<button type="button" class="plan-row" data-executive-calendar-date="${key}" aria-pressed="${selected === key}">
+      <strong>${"일월화수목금토"[date.getDay()]}<b>${date.getDate()}</b></strong>
+      <span>${items.slice(0,2).map(([label,text]) => `<span><b>${escapeHtml(label)}</b>${escapeHtml(text)}</span>`).join("") || "<small>기록 없음</small>"}</span>
+      ${items.length > 2 ? `<em>+${items.length - 2}</em>` : ""}
+    </button>`;
+  }).join("");
+  const percent = total ? Math.round(completed * 100 / total) : 0;
+  return `<div>${rows}</div><div class="plan-summary"><strong>주간 진단</strong><b>${total ? percent + "%" : "—"}</b>
+    <progress value="${percent}" max="100" aria-label="우선업무 완료율"></progress>
+    우선업무 완료 ${completed}/${total}건<span>일정 ${schedules}건</span></div>`;
+}
+
+function executivePlanMonth(year, month, selected, compact) {
+  const first = new Date(year, month, 1);
+  const keys = getExecutiveWorklogCalendarDateKeys("month", formatDateKey(first));
+  const days = Array.from({length: compact ? keys.length : 42}, (_, i) => {
+    if (compact && !keys[i]) return '<span aria-hidden="true"></span>';
+    const date = new Date(year, month, i + 1 - first.getDay());
+    const key = formatDateKey(date);
+    const meta = getCalendarDayMeta(key);
+    const log = state.executiveWorklogs?.[key] || {};
+    const {total, schedules} = getExecutiveWorklogSummary(log);
+    const count = total + schedules;
+    const label = meta.holidayLabels.join(" · ") || meta.lunarLabel;
+    const classes = [date.getMonth() !== month ? "adjacent" : "", meta.isHoliday ? "holiday" : ""].join(" ");
+    return `<button type="button" class="${classes}" data-executive-calendar-date="${key}" aria-pressed="${selected === key}"
+      aria-label="${key} ${escapeAttr(label)} 우선업무 ${total}건 일정 ${schedules}건${log.memo?.trim() ? " 메모 있음" : ""}">
+      <b>${date.getDate()}${log.memo?.trim() ? " ·" : ""}</b>
+      ${label ? `<small>${escapeHtml(label)}</small>` : ""}
+      ${count ? `<em>${count}건</em>` : ""}
+    </button>`;
+  }).join("");
+  return `<div class="plan-grid">${compact
+    ? `<button type="button" data-plan-month="${formatDateKey(first)}">${month+1}월 <span>›</span></button>`
+    : [..."일월화수목금토"].map(day => `<strong>${day}</strong>`).join("")}${days}</div>`;
+}
+
 function renderExecutiveWorklogCalendar() {
   const calendar = document.getElementById("executiveWorklogCalendar");
   if (!calendar) return;
   const mode = state.executiveWorklogMode || "daily";
-  if (mode === "daily") {
-    calendar.hidden = true;
-    calendar.innerHTML = "";
+  calendar.hidden = mode === "daily";
+  if (calendar.hidden) {
+    calendar.replaceChildren();
     return;
   }
-  const dateKey = getActiveDateKey();
-  const dates = getExecutiveWorklogCalendarDateKeys(mode, dateKey);
-  const title = mode === "week"
-    ? `${formatFormalKoreanDate(getWeekDateKeys(dateKey)[0])} 주간 실행 보기`
-    : `${parseDateKey(dateKey).getFullYear()}년 ${parseDateKey(dateKey).getMonth() + 1}월 실행 보기`;
-  calendar.hidden = false;
+  const key = getActiveDateKey();
+  const date = parseDateKey(key);
+  const year = date.getFullYear(), month = date.getMonth();
+  const week = getWeekDateKeys(key);
+  const annual = mode === "year";
+  const title = annual
+    ? `<select aria-label="연도 선택">${Array.from({length:21}, (_, i) => `<option value="${year+i-10}" ${i===10 ? "selected" : ""}>${year+i-10}년</option>`).join("")}</select>`
+    : mode === "week" ? `${week[0].replaceAll("-", ".")} – ${week[6].slice(5).replace("-", ".")}` : `${year}년 ${month+1}월`;
   calendar.innerHTML = `
-    <header class="executive-worklog-calendar-heading">
-      <div><span>${mode === "week" ? "WEEKLY EXECUTIVE PLAN" : "MONTHLY EXECUTIVE PLAN"}</span><strong>${escapeHtml(title)}</strong></div>
-      <small>날짜를 누르면 해당 일의 전문경영 실행실로 이동합니다.</small>
-    </header>
-    <div class="executive-worklog-calendar-grid ${mode === "week" ? "is-week" : "is-month"}">
-      ${dates.map((key) => {
-        if (!key) return '<span class="executive-worklog-calendar-blank" aria-hidden="true"></span>';
-        const log = state.executiveWorklogs?.[key] ? normalizeExecutiveWorklog(state.executiveWorklogs[key], key) : null;
-        const summary = getExecutiveWorklogSummary(log || {});
-        const preview = (log?.tasks || []).find((task) => String(task?.text || "").trim())?.text || "기록 없음";
-        const current = key === dateKey;
-        return `
-          <button type="button" class="executive-worklog-calendar-day ${current ? "is-current" : ""}" data-executive-calendar-date="${escapeAttr(key)}">
-            <b>${escapeHtml(formatWeekdayShort(key))}</b>
-            <span>${escapeHtml(preview)}</span>
-            <em>우선 ${summary.completed}/${summary.total} · 일정 ${summary.schedules}</em>
-          </button>
-        `;
-      }).join("")}
+    <div class="plan-nav">
+      <button type="button" data-step="-1" aria-label="이전 기간">‹</button>
+      <strong>${title}</strong>
+      <button type="button" data-step="1" aria-label="다음 기간">›</button>
+      <button type="button" data-step="0">${annual ? "올해" : "오늘"}</button>
     </div>
-  `;
-  calendar.querySelectorAll("[data-executive-calendar-date]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const nextDateKey = button.dataset.executiveCalendarDate;
-      if (!nextDateKey) return;
-      state.executiveWorklogMode = "daily";
-      setSelectedDateKey(nextDateKey);
-    });
-  });
+    ${annual ? `<div class="plan-year">${Array.from({length:12}, (_, i) => executivePlanMonth(year,i,key,true)).join("")}</div>`
+      : mode === "week" ? executivePlanWeek(week,key) : executivePlanMonth(year,month,key,false)}
+    ${mode !== "week" ? '<small>건수는 우선업무와 일정의 합계입니다. · 표시는 메모입니다.</small>' : ""}`;
+  function moveTo(nextYear, nextMonth) {
+    const last = new Date(nextYear, nextMonth+1, 0).getDate();
+    setSelectedDateKey(formatDateKey(new Date(nextYear,nextMonth,Math.min(date.getDate(),last))));
+  }
+  calendar.onchange = event => {
+    if (event.target.matches("select")) moveTo(Number(event.target.value),month);
+  };
+  calendar.onclick = event => {
+    const button = event.target.closest("button");
+    if (!button || !isRepresentativeProfile()) return;
+    const {executiveCalendarDate, planMonth, step} = button.dataset;
+    if (executiveCalendarDate || planMonth) {
+      state.executiveWorklogMode = planMonth ? "month" : "daily";
+      setSelectedDateKey(executiveCalendarDate || planMonth);
+      document.querySelector("#execPersonal .executive-worklog-modebar").scrollIntoView({block:"start"});
+    } else if (step === "0") setSelectedDateKey(todayKey);
+    else if (mode === "week") moveSelectedDate(Number(step)*7,false);
+    else if (annual) moveTo(year+Number(step),month);
+    else moveTo(year,month+Number(step));
+  };
 }
 
 function renderExecutiveTaskDelegateControl(task, log, refIndex = -1) {
@@ -13358,7 +13412,7 @@ async function loadRemoteWorklogForActiveDate() {
       // 일별 저장본의 과거 프로필·선택값이 로그인한 직원의 소속과 편집 권한을 바꾸면 안 됩니다.
       // 현재 계정 정보는 loadRemoteProfile에서 읽고 일별 기록만 아래에서 병합합니다.
       mergeRemoteExecutiveWorklogs(data.state.executiveWorklogs || {}, data.updated_at || "");
-      if (isRepresentativeProfile() && ["daily", "week", "month"].includes(data.state.executiveWorklogMode)) {
+      if (isRepresentativeProfile() && ["daily", "week", "month", "year"].includes(data.state.executiveWorklogMode)) {
         state.executiveWorklogMode = data.state.executiveWorklogMode;
       }
       mergeOwnRemoteEmployeeLogs(data.state.employeeLogs || {});
@@ -13437,7 +13491,7 @@ async function refreshRemoteExecutiveWorklogForActiveDate(options = {}) {
   try {
     const changed = mergeRemoteExecutiveWorklogs({ [dateKey]: remoteLog }, data.updated_at || "");
     if (!changed) return false;
-    if (["daily", "week", "month"].includes(data.state.executiveWorklogMode)) {
+    if (["daily", "week", "month", "year"].includes(data.state.executiveWorklogMode)) {
       state.executiveWorklogMode = data.state.executiveWorklogMode;
     }
     normalizeState();

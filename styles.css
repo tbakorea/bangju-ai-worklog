@@ -13,13 +13,13 @@
   --muted: #7f847b;
   --line: #ded8ca;
   --card: rgba(255, 253, 248, 0.88);
-  --fitness-green: #0f3b2e;
-  --fitness-green-soft: rgba(15, 59, 46, 0.09);
+  --fitness-green: #006b50;
+  --fitness-green-soft: rgba(0, 107, 80, 0.09);
   --nordic-sheet: #fffefa;
-  --brand-deep: #0b2f25;
+  --brand-deep: #004d3d;
   --brand-panel: rgba(255, 253, 248, 0.9);
-  --brand-border: rgba(15, 59, 46, 0.12);
-  --brand-shadow: 0 14px 34px rgba(15, 59, 46, 0.075);
+  --brand-border: rgba(0, 107, 80, 0.12);
+  --brand-shadow: 0 14px 34px rgba(0, 107, 80, 0.075);
   --brand-radius: 20px;
 }
 
@@ -7936,8 +7936,6 @@ body[data-device-mode="narrow"] .os-mode-switch span[data-device-mode="narrow"] 
   --muted: #626760;
   --line: #c9ccc5;
   --card: rgba(252, 252, 247, 0.94);
-  --fitness-green: #123b2d;
-  --fitness-green-soft: rgba(18, 59, 45, 0.08);
   --nordic-sheet: #fcfcf7;
   --swiss-red: #d8382f;
   --swiss-blue: #2454ff;
@@ -21201,7 +21199,7 @@ body[data-view-mode="ceo"] .control-kpi-grid {
 
 .worklog-overview-modebar button[data-overview-scope="bangju"].is-active,
 .worklog-overview-site[data-overview-site="bangju"].is-active-site .overview-site-header {
-  background: #0f3b2e;
+  background: var(--fitness-green);
   color: #fffefa;
 }
 
@@ -21273,7 +21271,7 @@ body[data-view-mode="ceo"] .control-kpi-grid {
 }
 
 .worklog-overview-site[data-overview-site="bangju"] {
-  --overview-site-accent: #0f3b2e;
+  --overview-site-accent: var(--fitness-green);
 }
 
 .worklog-overview-site[data-overview-site="beyond"] {
@@ -31677,7 +31675,7 @@ body.is-command-open {
 
 .executive-worklog-modebar button.is-active,
 .fitness-calendar-modebar button.is-active {
-  background: #115541;
+  background: var(--fitness-green);
   color: #fff;
   box-shadow: 0 4px 10px rgba(11, 68, 49, 0.18);
 }

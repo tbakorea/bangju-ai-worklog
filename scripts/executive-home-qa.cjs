@@ -75,9 +75,36 @@ const server = require("node:child_process").spawn(
       await page.fill('#executiveMemo','내일 확인');
       await page.click('.executive-weekly-panel summary');
       assert.equal(await page.locator('[data-executive-weekly-date]:visible').count(),7);
-      for(const mode of ['week','month','daily']) {
+      for(const mode of ['week','month','year','daily']) {
         await page.click('[data-executive-worklog-mode='+mode+']');
         assert.equal(await page.isVisible('#executiveWorklogCalendar'), mode!=='daily');
+        if (mode==='daily') continue;
+        await shot(mode);
+        assert.ok(await run("executiveWorklogCalendar.scrollWidth <= executiveWorklogCalendar.clientWidth+1 && document.documentElement.scrollWidth<=innerWidth+1"));
+        if (mode==='week') {
+          assert.equal(await page.locator('.plan-row').count(),7);
+          assert.match(await page.innerText('.plan-row[aria-pressed=true]'), /회의 준비/);
+        }
+        if (mode==='month') assert.equal(await page.locator('.plan-grid button').count(),42);
+        if (mode==='year') {
+          assert.equal(await page.locator('[data-plan-month]').count(),12);
+          const year=await run('Number(getActiveDateKey().slice(0,4))');
+          await page.click('[data-step="1"]');
+          assert.equal(await run('Number(getActiveDateKey().slice(0,4))'),year+1);
+          const leap=year+(4-year%4)%4;
+          await page.selectOption('.plan-nav select',String(leap));
+          await page.click('[data-plan-month="'+leap+'-02-01"]');
+          await page.click('[data-executive-calendar-date="'+leap+'-02-29"]');
+          assert.equal(await run('getActiveDateKey()'),leap+'-02-29');
+          assert.ok(await page.isVisible('#executivePersonalWorklogDaily'));
+          await page.click('[data-executive-worklog-mode=month]');
+          await page.click('[data-step="-1"]');
+          await page.click('[data-executive-calendar-date="'+leap+'-01-31"]');
+          await page.click('[data-executive-worklog-mode=month]');
+          await page.click('[data-step="1"]');
+          assert.equal(await run('getActiveDateKey()'),leap+'-02-29');
+          await page.click('[data-step="0"]');
+        }
       }
       await page.click('[data-exec-page=overview]');
       await page.click('[data-exec-page=personal]');

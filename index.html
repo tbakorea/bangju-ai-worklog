@@ -8,9 +8,9 @@
     <link rel="icon" href="data:," />
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
     <link rel="dns-prefetch" href="https://cdn.jsdelivr.net" />
-    <link rel="stylesheet" href="./styles.css?v=20261223-exec" />
+    <link rel="stylesheet" href="./styles.css?v=20261223-plan" />
     <link rel="stylesheet" href="./lib/daily-desk.css?v=20261219" />
-    <link rel="stylesheet" href="./lib/executive.css?v=20261223-exec" />
+    <link rel="stylesheet" href="./lib/executive.css?v=20261223-plan" />
   </head>
   <body>
     <dialog id="dailyDesk" aria-labelledby="deskTitle"></dialog>
@@ -325,12 +325,13 @@
               <div>
                 <span>EXECUTIVE DAILY DESK</span>
                 <h3 id="executivePersonalWorklogTitle">내 업무일지</h3>
-                <small>경영 책임자 본인만 기록하며, 날짜별 실행기록은 주간·월간으로도 확인할 수 있습니다.</small>
+                <small>경영 책임자 본인만 기록하며, 날짜별 실행기록은 주간·월간·연간으로도 확인할 수 있습니다.</small>
               </div>
               <nav class="executive-worklog-modebar" aria-label="전문경영 실행실 보기 방식">
                 <button type="button" data-executive-worklog-mode="daily">일일</button>
                 <button type="button" data-executive-worklog-mode="week">주간</button>
                 <button type="button" data-executive-worklog-mode="month">월간</button>
+                <button type="button" data-executive-worklog-mode="year">연간</button>
               </nav>
             </header>
             <div class="executive-personal-worklog-daily" id="executivePersonalWorklogDaily">
@@ -361,7 +362,7 @@
                 <textarea id="executiveMemo" rows="4" placeholder="오늘의 판단 근거, 지시 내용, 다음 확인사항을 기록합니다."></textarea>
               </article>
             </div>
-            <section class="executive-worklog-calendar" id="executiveWorklogCalendar" hidden aria-label="전문경영 실행실 주간 및 월간 보기"></section>
+            <section class="executive-worklog-calendar" id="executiveWorklogCalendar" hidden aria-label="전문경영 실행실 주간·월간·연간 보기"></section>
           </section>
         </div>
       </section>
@@ -1559,6 +1560,6 @@
     <script src="./lib/workbase-live.js?v=20261217-1"></script>
     <script src="./lib/diary-tools.js?v=20261219"></script>
     <script src="./lib/daily-desk.js?v=20261219"></script>
-    <script src="./app.js?v=20261223-exec"></script>
+    <script src="./app.js?v=20261223-plan"></script>
   </body>
 </html>
