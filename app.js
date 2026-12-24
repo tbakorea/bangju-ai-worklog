@@ -127,6 +127,11 @@ const taskStatusGuideLabels = {
 };
 // 직원 원장은 고용·노무 이력을 보존하고, 업무일지에만 표시할지 여부를 별도로
 // 관리합니다. 퇴사/휴직/병가로 바뀌어도 과거 업무일지와 보고서는 삭제하지 않습니다.
+const staffParticipationKeys = [
+  "worklogStatus", "worklogParticipationMode", "worklogStatusReason",
+  "worklogExcludedFrom", "worklogExcludedUntil", "worklogStatusUpdatedAt", "worklogStatusUpdatedBy",
+];
+
 const worklogParticipationStatusOptions = [
   ["active", "업무일지 대상"],
   ["resigned", "퇴사"],
@@ -14950,12 +14955,7 @@ function profileToRemoteRow(options = {}) {
     pay_day: profile.payDay || "",
     work_hours: profile.workHours,
     weekly_work_hours: profile.weeklyWorkHours || {},
-    worklog_status: normalizeWorklogParticipationStatus(profile.worklogStatus),
-    worklog_status_reason: profile.worklogStatusReason || "",
-    worklog_excluded_from: profile.worklogExcludedFrom || null,
-    worklog_excluded_until: profile.worklogExcludedUntil || null,
-    worklog_status_updated_by: profile.worklogStatusUpdatedBy || null,
-    worklog_status_updated_at: profile.worklogStatusUpdatedAt || null,
+    // Participation belongs to the staff RPC, never to a device's profile autosave.
     extra: profile.extra,
     strengths: profile.strengths,
     weaknesses: profile.weaknesses,
@@ -24540,9 +24540,11 @@ function applyStaffDirectoryOverride(employee = {}) {
   const id = String(employee.id || "").trim();
   const override = id ? state.employeeDirectoryOverrides?.[id] : null;
   if (!override) return employee;
+  // Cached staff edits may predate a resignation or a later reinstatement.
+  const local = employee.isRemoteProfile ? staffProfileFields(override) : override;
   return {
     ...employee,
-    ...override,
+    ...local,
     id: employee.id,
     mappedEmployeeId: employee.mappedEmployeeId,
     sourceProfileId: employee.sourceProfileId,
@@ -25414,14 +25416,6 @@ function staffEditFieldsToRemotePayload(fields = {}, row = {}) {
       payload.assigned_mission_updated_at = new Date().toISOString();
     }
   }
-  if (hasField("worklogStatus")) {
-    payload.worklog_status = normalizeWorklogParticipationStatus(fields.worklogStatus);
-    payload.worklog_status_reason = fields.worklogStatusReason || "";
-    payload.worklog_excluded_from = fields.worklogExcludedFrom || null;
-    payload.worklog_excluded_until = fields.worklogExcludedUntil || null;
-    payload.worklog_status_updated_by = authState.user?.id || null;
-    payload.worklog_status_updated_at = new Date().toISOString();
-  }
   return payload;
 }
 
@@ -25447,12 +25441,6 @@ function mergeStaffFieldsIntoApprovalRow(row = {}, fields = {}) {
     assigned_mission_visible: fields.assignedMissionVisible ?? row.assigned_mission_visible,
     assigned_mission_updated_by: fields.assignedMission !== undefined ? (authState.user?.id || row.assigned_mission_updated_by) : row.assigned_mission_updated_by,
     assigned_mission_updated_at: fields.assignedMission !== undefined ? new Date().toISOString() : row.assigned_mission_updated_at,
-    worklog_status: fields.worklogStatus !== undefined ? normalizeWorklogParticipationStatus(fields.worklogStatus) : (row.worklog_status || "active"),
-    worklog_status_reason: fields.worklogStatusReason ?? row.worklog_status_reason,
-    worklog_excluded_from: fields.worklogExcludedFrom === "" ? null : (fields.worklogExcludedFrom ?? row.worklog_excluded_from),
-    worklog_excluded_until: fields.worklogExcludedUntil === "" ? null : (fields.worklogExcludedUntil ?? row.worklog_excluded_until),
-    worklog_status_updated_by: fields.worklogStatus !== undefined ? (authState.user?.id || row.worklog_status_updated_by) : row.worklog_status_updated_by,
-    worklog_status_updated_at: fields.worklogStatus !== undefined ? new Date().toISOString() : row.worklog_status_updated_at,
     updated_at: new Date().toISOString(),
   };
 }
@@ -25542,11 +25530,35 @@ function setStaffDetailSaveStatus(message, tone = "idle") {
   node.textContent = message;
 }
 
-async function saveStaffWorklogParticipation(employeeId) {
+document.addEventListener("change", (event) => {
+  const select = event.target.closest('[data-staff-edit-field="worklogStatus"]');
+  if (!select) return;
+  const section = select.closest(".staff-worklog-participation");
+  const field = key => section.querySelector(`[data-staff-edit-field="${key}"]`);
+  const resigned = select.value === "resigned";
+  const mode = field("worklogParticipationMode");
+  const until = field("worklogExcludedUntil");
+  mode.disabled = until.disabled = resigned;
+  if (resigned) {
+    mode.value = "auto";
+    until.value = "";
+    const start = field("worklogExcludedFrom");
+    const reason = field("worklogStatusReason");
+    if (!start.value || start.value === start.defaultValue) start.value = formatDateKey(new Date());
+    if (!reason.value.trim() || reason.value === reason.defaultValue) reason.value = "퇴사";
+  } else if (field("worklogStatusReason").value === "퇴사") {
+    field("worklogStatusReason").value = "";
+  }
+});
+
+async function saveStaffWorklogParticipation(employeeId, { keepEditor = false } = {}) {
   if (!canManageStaffWorklogParticipation()) return;
   const row = getEmployeeMasterRows().find((item) => item.id === employeeId);
   const statusNode = document.getElementById("staffParticipationSaveStatus");
-  const fail = (message) => { if (statusNode) statusNode.textContent = message; };
+  const fail = (message) => {
+    if (statusNode) statusNode.textContent = message;
+    if (statusNode?.isConnected) setStaffDetailSaveStatus(message, "error");
+  };
   if (!row?.sourceProfileId || !supabaseClient || !authState.user) {
     fail("가입된 직원 계정과 연결을 확인해주세요.");
     return;
@@ -25564,47 +25576,84 @@ async function saveStaffWorklogParticipation(employeeId) {
   if (until && (!isWorklogParticipationDateKey(until) || until < from)) {
     fail("복귀 예정일은 상태 적용 시작일보다 빠를 수 없습니다."); return;
   }
-  const button = document.querySelector("[data-staff-participation-save]");
-  if (button) button.disabled = true;
   fail("저장 중...");
   try {
     const { data, error } = await supabaseClient.rpc("set_staff_worklog_participation", {
       target_profile_id: row.sourceProfileId, target_status: status, target_mode: mode,
       effective_from: from || null, effective_until: until || null, change_reason: reason || "",
     });
-    if (error || !data?.id) throw error || new Error("변경 결과를 확인하지 못했습니다.");
+    if (error || data?.id !== row.sourceProfileId || data.worklog_status !== status
+      || data.worklog_participation_mode !== mode || (data.worklog_excluded_from || "") !== from
+      || (data.worklog_excluded_until || "") !== until || (data.worklog_status_reason || "") !== reason) {
+      throw error || new Error("변경 결과를 확인하지 못했습니다.");
+    }
     authState.approvalRows = (authState.approvalRows || []).map((item) => item.id === data.id ? data : item);
     applyApprovedProfileRowLocally(data, employeeId);
     saveState({ fastSave: true });
     renderStaffMaster();
+    if (keepEditor || !statusNode?.isConnected) return true;
     openStaffDetail(`profile-${data.id}`);
     const savedStatus = document.getElementById("staffParticipationSaveStatus");
     if (savedStatus) savedStatus.textContent = "근무 상태와 업무일지 참여가 저장되었습니다.";
+    setStaffDetailSaveStatus("근무 상태와 업무일지 참여가 저장되었습니다.", "done");
+    return true;
   } catch (error) {
     fail("저장하지 못했습니다. 연결 또는 직원관리 권한·관리 기능 업데이트를 확인해주세요.");
-  } finally {
-    if (button?.isConnected) button.disabled = false;
   }
 }
 
-document.addEventListener("click", (event) => {
-  const button = event.target.closest("[data-staff-participation-save]");
-  if (button) { event.preventDefault(); void saveStaffWorklogParticipation(button.dataset.staffParticipationSave); }
+function staffProfileFields(fields) {
+  const profile = { ...fields };
+  for (const key of staffParticipationKeys) delete profile[key];
+  return profile;
+}
+
+document.addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-staff-participation-save], [data-staff-profile-save]");
+  if (!button) return;
+  event.preventDefault();
+  const editor = button.closest("#staffDetailOverlay");
+  if (!editor || editor.inert) return;
+  const id = button.dataset.staffParticipationSave || button.dataset.staffProfileSave;
+  const fields = collectStaffDetailEditFields();
+  const before = editor.initialStaffFields;
+  const statusChanged = staffParticipationKeys.some(key => fields[key] !== before[key]);
+  const profile = staffProfileFields(fields);
+  const profileChanged = JSON.stringify(profile) !== JSON.stringify(staffProfileFields(before));
+  const saveStatus = Boolean(button.dataset.staffParticipationSave) || statusChanged;
+  const saveProfile = Boolean(button.dataset.staffProfileSave) && (!saveStatus || profileChanged);
+  if (!saveProfile && profileChanged) {
+    const message = "직원정보도 변경되었습니다. 하단의 수정 저장을 눌러 함께 저장하세요.";
+    setStaffDetailSaveStatus(message, "error");
+    document.getElementById("staffParticipationSaveStatus").textContent = message;
+    return;
+  }
+  if (saveProfile && (!profile.name || !profile.org)) {
+    setStaffDetailSaveStatus("이름과 소속을 입력해주세요.", "error");
+    return;
+  }
+  editor.inert = true;
+  let statusSaved = false;
+  try {
+    if (saveStatus) {
+      statusSaved = await saveStaffWorklogParticipation(id, { keepEditor: saveProfile });
+      if (!statusSaved) return;
+      if (saveProfile) {
+        for (const key of staffParticipationKeys) before[key] = fields[key];
+        document.getElementById("staffParticipationSaveStatus").textContent = "근무 상태가 저장되었습니다.";
+      }
+    }
+    if (saveProfile) await saveStaffProfileEdits(id, profile, statusSaved);
+  } catch {
+    setStaffDetailSaveStatus(statusSaved ? "근무 상태 저장 완료 · 직원정보 저장을 다시 시도해주세요." : "저장 결과를 확인하지 못했습니다.", "error");
+  } finally {
+    editor.inert = false;
+  }
 });
 
-async function saveStaffProfileEdits(employeeId) {
+async function saveStaffProfileEdits(employeeId, fields, statusSaved) {
   const row = getEmployeeMasterRows().find((item) => item.id === employeeId);
   if (!row || !canEditStaffProfile(row)) return;
-  const fields = collectStaffDetailEditFields();
-  if (!String(fields.name || "").trim()) {
-    setStaffDetailSaveStatus("이름은 비울 수 없습니다.", "error");
-    return;
-  }
-  if (!String(fields.org || "").trim()) {
-    setStaffDetailSaveStatus("소속은 비울 수 없습니다.", "error");
-    return;
-  }
-  ["worklogStatus", "worklogParticipationMode", "worklogStatusReason", "worklogExcludedFrom", "worklogExcludedUntil"].forEach((key) => delete fields[key]);
   setStaffDetailSaveStatus("저장 중...", "saving");
   if (row.sourceProfileId && supabaseClient && authState.user) {
     const sourceRow = (authState.approvalRows || []).find((item) => item.id === row.sourceProfileId) || {};
@@ -25618,7 +25667,7 @@ async function saveStaffProfileEdits(employeeId) {
     };
     const { error, payload: savedPayload, removedColumns } = await updateProfileRowWithSchemaFallback(row.sourceProfileId, payload);
     if (error) {
-      setStaffDetailSaveStatus(`원격 저장 실패: ${error.message}`, "error");
+      setStaffDetailSaveStatus(`${statusSaved ? "근무 상태 저장 완료 · " : ""}직원정보 저장 실패: ${error.message}`, "error");
       return;
     }
     if (removedColumns.length) {
@@ -25771,6 +25820,10 @@ function openStaffDetail(employeeId) {
   overlay.id = "staffDetailOverlay";
   overlay.innerHTML = renderStaffDetailModal(row);
   document.body.appendChild(overlay);
+  overlay.initialStaffFields = collectStaffDetailEditFields();
+  if (row.worklogStatus === "resigned") {
+    overlay.querySelectorAll('[data-staff-edit-field="worklogParticipationMode"], [data-staff-edit-field="worklogExcludedUntil"]').forEach(field => field.disabled = true);
+  }
   overlay.querySelector(".staff-detail-card")?.focus?.();
 }
 
@@ -31941,13 +31994,6 @@ document.addEventListener("click", (event) => {
     const employeeId = worklogButton.dataset.staffOpenWorklog || "";
     closeStaffDetail();
     openEmployeeFromGlobalCommand(employeeId);
-    return;
-  }
-  const saveButton = event.target.closest("[data-staff-profile-save]");
-  if (saveButton) {
-    event.preventDefault();
-    event.stopPropagation();
-    saveStaffProfileEdits(saveButton.dataset.staffProfileSave);
     return;
   }
   const closeTarget = event.target.closest("[data-staff-detail-close]");

@@ -4075,7 +4075,9 @@ async function checkStaffDirectoryListAndDetail(browser) {
           update(payload) {
             calls.push({ table, payload: { ...payload } });
             return {
-              eq() {
+              eq() { return this; },
+              select() { return this; },
+              maybeSingle() {
                 if (Object.prototype.hasOwnProperty.call(payload, "pending_profile_changes")) {
                   return Promise.resolve({
                     error: {
@@ -4090,7 +4092,7 @@ async function checkStaffDirectoryListAndDetail(browser) {
                     },
                   });
                 }
-                return Promise.resolve({ error: null });
+                return Promise.resolve({ data: { id: "profile-1" }, error: null });
               }
             };
           }
@@ -6950,10 +6952,17 @@ async function checkStaffParticipationManagement(browser) {
     await page.route(/https:\/\/cdn\.jsdelivr\.net\/npm\/@supabase\/supabase-js@2(?:\.[^/]*)?\/dist\/umd\/supabase\.js/, async route => route.fulfill({ contentType: "application/javascript", body: `
       window.supabase = { createClient() { return {
         auth: { getSession: async()=>({data:{session:null}}), onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}}) },
-        from() { return { select(){return this},eq(){return this},in(){return this},order(){return this},limit(){return this},maybeSingle:async()=>({data:null}),then(resolve,reject){return Promise.resolve({data:[],error:null}).then(resolve,reject)} }; },
+        from() { return {
+          update(payload) {
+            window.__profilePayload=payload;
+            this.maybeSingle=async()=>({data:{id:window.__participationRow.id}});
+            return this;
+          },
+          select(){return this},eq(){return this},in(){return this},order(){return this},limit(){return this},maybeSingle:async()=>({data:null}),then(resolve,reject){return Promise.resolve({data:[],error:null}).then(resolve,reject)} }; },
         async rpc(name, args) {
           if(name !== 'set_staff_worklog_participation') return {data:[],error:null};
           window.__participationCalls = (window.__participationCalls || 0)+1;
+          if(window.__staleResponse) return {data:window.__participationRow,error:null};
           if(window.__rejectParticipation) return {data:null,error:{message:'denied'}};
           window.__participationRow = { ...window.__participationRow, worklog_status:args.target_status, worklog_participation_mode:args.target_mode, worklog_excluded_from:args.effective_from, worklog_excluded_until:args.effective_until, worklog_status_reason:args.change_reason };
           return {data:window.__participationRow,error:null};
@@ -7000,6 +7009,57 @@ async function checkStaffParticipationManagement(browser) {
       return {mode,manualExcluded,resignedExcluded,employeeDenied,revokedDenied,representativeAllowed:canManageStaffWorklogParticipation()};
     })()`));
     if(permissions.mode!=='included'||!permissions.manualExcluded||!permissions.resignedExcluded||!permissions.employeeDenied||!permissions.revokedDenied||!permissions.representativeAllowed) fail('participation permissions',JSON.stringify(permissions));
+    // Representative: both save buttons must persist status; stale local mirrors must not reactivate it.
+    await page.evaluate(() => window.eval(`(() => {
+      window.__rejectParticipation=false;
+      window.__participationCalls=0;
+      window.__participationRow={...window.__participationRow,worklog_status:"active",worklog_participation_mode:"auto",worklog_excluded_from:null,worklog_status_reason:""};
+      authState.approvalRows=[window.__participationRow];
+      state.employeeDirectoryOverrides={};
+      openStaffDetail("profile-qa-member");
+    })()`));
+    await page.selectOption('[data-staff-edit-field="worklogStatus"]', "resigned");
+    await page.click('[data-staff-profile-save]');
+    await page.waitForFunction(() => window.__participationCalls === 1, null, {timeout:3000});
+    await page.waitForFunction(() => document.getElementById("staffParticipationSaveStatus")?.textContent.includes("저장되었습니다"));
+    const serverRow = await page.evaluate(() => window.__participationRow);
+    if (serverRow.worklog_status !== "resigned" || !serverRow.worklog_excluded_from || !serverRow.worklog_status_reason) fail("resignation missing");
+    await page.reload({waitUntil:"domcontentloaded"});
+    const restored = await page.evaluate(row => {
+      window.__participationRow=row;
+      return window.eval(`(() => {
+        const email=[...controlTowerEmails][0];
+        authState.user={id:"qa-owner",email};
+        state.profile={...defaultProfile,email,role:"대표",approvalStatus:"approved"};
+        authState.approvalRows=[window.__participationRow];
+        authState.approvalRowsLoaded=true;
+        state.employeeDirectoryOverrides={"profile-qa-member":{worklogStatus:"active",worklogParticipationMode:"included"}};
+        switchView("staff");
+        openStaffDetail("profile-qa-member");
+        const member=e=>e.sourceProfileId==="qa-member";
+        return isArchivedStaffEmployee(getEmployeeMasterRows().find(member))
+          && !getEmployeeOptions().some(member)
+          && !getMissionProposalQueue(100).some(m=>m.employeeId==="profile-qa-member")
+          && !("worklog_status" in profileToRemoteRow());
+      })()`);
+    },serverRow);
+    if (!restored || await page.inputValue('[data-staff-edit-field="worklogStatus"]')!=="resigned") fail("resigned staff returned after reload");
+    await page.selectOption('[data-staff-edit-field="worklogStatus"]', "active");
+    await page.click('[data-staff-participation-save]');
+    await page.waitForFunction(() => window.__participationRow.worklog_status==="active");
+    await page.evaluate(() => { window.__staleResponse=true; });
+    await page.selectOption('[data-staff-edit-field="worklogStatus"]', "resigned");
+    await page.fill('[data-staff-edit-field="role"]', "과장");
+    await page.click('[data-staff-profile-save]');
+    await page.waitForFunction(() => document.getElementById("staffDetailSaveStatus")?.textContent.includes("저장하지 못했습니다"));
+    if (await page.evaluate(() => Boolean(window.__profilePayload))) fail("profile saved after status mismatch");
+    await page.evaluate(() => { window.__staleResponse=false; });
+    await page.click('[data-staff-profile-save]');
+    await page.waitForFunction(() => window.__profilePayload?.role==="과장");
+    if (!await page.evaluate(() => window.__participationRow.worklog_status==="resigned"
+      && !("worklog_status" in window.__profilePayload)
+      && document.querySelector('[data-staff-edit-field="worklogStatus"]').value==="resigned")) fail("combined staff save");
+    console.log("Representative resignation, reload, archive and return passed",viewport.width);
     await page.close();
   }
 }
@@ -7106,6 +7166,12 @@ async function checkFitnessOperationsTips(browser) {
     ...(localChrome ? { executablePath: localChrome } : {}),
   });
   try {
+    if (process.env.STAFF_ONLY === "1") {
+      await checkStaffParticipationManagement(browser);
+      await checkRetiredStaffArchiveAndCanonicalKim(browser);
+      await checkStaffDirectoryListAndDetail(browser);
+      return;
+    }
     await checkRetiredFitnessRosterFallbacks(browser);
     await checkUnclassifiedFitnessEmployeeCanEditOwnProfileWorklog(browser);
     await checkFitnessOperationsTips(browser);
