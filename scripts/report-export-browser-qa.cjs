@@ -165,6 +165,10 @@ const server = spawn('/usr/bin/python3', ['-m','http.server','8823'], {cwd:requi
   `));
   assert.equal(await page.locator('#worklogReportImageButton').isVisible(),false);
   await page.locator('#worklogReportSheet [data-file-options]').click();
+  await page.locator('#worklogFormats [data-shortcut]').click();
+  assert.ok(await page.locator('#shortcutDialog').isVisible());
+  await page.locator('#shortcutClose').click();
+  assert.ok(await page.locator('#worklogReportSheet').isVisible());
   await page.locator('#worklogReportImageButton').click();
   await page.locator('#reportFileDelivery').waitFor({state:'visible'});
   assert.equal(await page.locator('#worklogReportImageButton').isDisabled(),false);

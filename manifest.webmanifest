@@ -1,0 +1,16 @@
+{
+  "name": "Beyond OS · 방주 AI 업무일지",
+  "short_name": "방주 업무일지",
+  "lang": "ko",
+  "id": "/",
+  "scope": "/",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f8f6",
+  "theme_color": "#004d3d",
+  "icons": [
+    {"src": "/assets/beyond-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/assets/beyond-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "/assets/beyond-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}

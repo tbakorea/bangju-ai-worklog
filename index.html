@@ -5,14 +5,20 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#f7f5ef" />
     <title>Beyond OS</title>
-    <link rel="icon" href="data:," />
+    <link rel="icon" href="/assets/beyond-192.png" />
+    <link rel="apple-touch-icon" href="/assets/beyond-180.png" />
+    <meta name="apple-mobile-web-app-title" content="방주 업무일지" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
     <link rel="dns-prefetch" href="https://cdn.jsdelivr.net" />
     <link rel="stylesheet" href="./styles.css?v=20261223-plan" />
     <link rel="stylesheet" href="./lib/daily-desk.css?v=20261219" />
     <link rel="stylesheet" href="./lib/executive.css?v=20261223-plan" />
+    <link rel="stylesheet" href="./lib/shortcut.css?v=20261224" />
+    <script defer src="./lib/shortcut.js?v=20261224"></script>
   </head>
   <body>
+    <dialog id="shortcutDialog" aria-labelledby="shortcutTitle"></dialog>
     <dialog id="dailyDesk" aria-labelledby="deskTitle"></dialog>
     <dialog id="dailyWelcome" aria-labelledby="dailyTitle">
       <form method="dialog"><button aria-label="닫기">×</button></form>
@@ -81,6 +87,7 @@
             <button class="main-menu-tool" type="button" data-menu-view="premium"><strong>AI 운영진단</strong><small>운영 품질·수익 신호</small></button>
             <button class="main-menu-tool" type="button" data-menu-view="settings"><strong>설정</strong><small>내 정보·앱 환경</small></button>
             <button class="main-menu-tool" type="button" data-menu-action="approval"><strong>승인함</strong><small>처리할 요청 <span id="menuApprovalBadge" class="menu-approval-badge" hidden>0</span></small></button>
+            <button class="main-menu-tool" type="button" data-shortcut><strong>앱 링크 공유·복사</strong><small>홈 화면에 추가</small></button>
             <button class="main-menu-tool" type="button" data-menu-view="auth"><strong>로그인/직원등록</strong><small>계정 전환</small></button>
           </div>
         </div>
@@ -606,6 +613,7 @@
           <button type="button" id="worklogReportPngButton">PNG 저장</button>
           <button type="button" id="worklogReportPdfButton">PDF 저장</button>
           <button type="button" id="worklogReportShareButton" title="문자, 메일, 카카오톡 등 기기 공유창으로 보내기">보내기·공유</button>
+          <button type="button" data-shortcut>앱 링크 공유·복사</button>
           </div>
           <button type="button" id="worklogReportArchiveButton">보고·보관함</button>
           <button type="button" id="worklogReportPrintButton">출력</button>
@@ -930,6 +938,7 @@
           <button type="button" id="fitnessReportPngButton">PNG 저장</button>
           <button type="button" id="fitnessReportPdfButton">PDF 저장</button>
           <button type="button" id="fitnessReportShareButton" title="문자, 메일, 카카오톡 등 기기 공유창으로 보내기">보내기·공유</button>
+          <button type="button" data-shortcut>앱 링크 공유·복사</button>
           </div>
           <button type="button" id="fitnessReportPrintButton">출력</button>
         </footer>
@@ -1441,6 +1450,28 @@
             <button id="loginButton" type="button">로그인</button>
             <button id="signupButton" type="button">직원등록</button>
             <button id="passwordResetButton" type="button">비밀번호 재설정</button>
+          </div>
+          <div id="shortcutSlot">
+            <button type="button" data-shortcut hidden>앱 링크 공유·복사</button>
+            <aside id="shortcutCard" aria-labelledby="shortcutTitle" hidden>
+              <div class="shortcut-name">
+                <img src="/assets/beyond-180.png" alt="" width="44" height="44" />
+                <div><strong id="shortcutTitle">Beyond OS · 방주 AI 업무일지</strong>
+                  <p>승인된 계정으로 일지와 일정을 관리하세요.</p></div>
+                <button type="button" id="shortcutClose" aria-label="안내 닫기">×</button>
+              </div>
+              <div class="shortcut-actions">
+                <button type="button" id="shortcutWeb">웹으로 열기</button>
+                <button type="button" id="shortcutAdd">홈 화면에 추가</button>
+              </div>
+              <p id="shortcutHelp" role="status"></p>
+              <div class="shortcut-actions">
+                <button type="button" id="shortcutShare">링크 공유</button>
+                <button type="button" id="shortcutCopy">링크 복사</button>
+              </div>
+              <input id="shortcutUrl" aria-label="업무일지 앱 주소" readonly hidden />
+              <p id="shortcutStatus" role="status"></p>
+            </aside>
           </div>
         </section>
         <section class="login-card password-update-card" id="passwordUpdateCard" aria-label="새 비밀번호 설정" hidden>

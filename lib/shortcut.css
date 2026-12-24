@@ -1,0 +1,114 @@
+#shortcutDialog {
+  width: min(390px, calc(100% - 24px));
+  max-height: 85dvh;
+  padding: 0;
+  border: 0;
+  border-radius: 20px;
+  background: white;
+  color: #15382f;
+}
+#shortcutDialog::backdrop {
+  background: rgba(8, 31, 26, 0.38);
+}
+#shortcutSlot {
+  grid-column: 1/-1;
+  min-width: 0;
+}
+#shortcutCard {
+  padding: 14px;
+  border-radius: 17px;
+  background: #f4f8f6;
+  color: #15382f;
+  text-align: left;
+}
+#shortcutCard [hidden],
+#shortcutCard[hidden],
+#shortcutSlot [hidden] {
+  display: none !important;
+}
+#shortcutCard .shortcut-name {
+  display: grid;
+  grid-template-columns: 44px 1fr 36px;
+  gap: 9px;
+  align-items: center;
+}
+#shortcutCard img {
+  border-radius: 12px;
+}
+#shortcutCard strong {
+  font-size: 15px;
+  line-height: 1.35;
+  color: #15382f;
+  word-break: keep-all;
+}
+#shortcutCard p {
+  font-size: 13px;
+  line-height: 1.55;
+  margin: 4px 0 0;
+  color: #405950;
+  word-break: keep-all;
+}
+#shortcutCard p:empty {
+  display: none;
+}
+#shortcutCard .shortcut-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+}
+#shortcutCard button,
+#shortcutSlot > button {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: #006047;
+  flex: 1;
+  font-size: 14px;
+  font-weight: 700;
+  padding: 6px;
+  min-height: 44px;
+  min-width: 0;
+  border-radius: 11px;
+  white-space: normal;
+  word-break: keep-all;
+  cursor: pointer;
+}
+#shortcutCard #shortcutClose {
+  font-size: 24px;
+  align-self: start;
+  padding: 0;
+}
+#shortcutCard #shortcutWeb {
+  background: white;
+  border: 1px solid #ccded6;
+}
+#shortcutCard #shortcutAdd {
+  background: #006b50;
+  color: white;
+  flex: 1.4;
+}
+#shortcutCard #shortcutHelp:not(:empty) {
+  margin-top: 10px;
+  padding: 10px;
+  background: #e4f0eb;
+  border-radius: 10px;
+}
+#shortcutCard input {
+  width: 100%;
+  font-size: 16px;
+}
+.desk-formats [data-shortcut] {
+  grid-column: 1/-1;
+}
+@media print {
+  #shortcutSlot,
+  #shortcutDialog {
+    display: none !important;
+  }
+}
+#shortcutCard .shortcut-actions:not(:has(button:not([hidden]))) {
+  display: none;
+}
+#shortcutCard .shortcut-name strong {
+  text-wrap: balance;
+}
