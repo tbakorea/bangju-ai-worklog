@@ -15,9 +15,54 @@
     <link rel="stylesheet" href="./lib/daily-desk.css?v=20261219" />
     <link rel="stylesheet" href="./lib/executive.css?v=20261223-plan" />
     <link rel="stylesheet" href="./lib/shortcut.css?v=20261224" />
+    <link rel="stylesheet" href="./lib/opening.css?v=20261225" />
     <script defer src="./lib/shortcut.js?v=20261224"></script>
   </head>
   <body>
+    <div id="worklogOpening" aria-hidden="true">
+      <div class="signature">
+        <svg viewBox="0 0 120 120">
+          <circle class="halo" cx="60" cy="60" r="48" stroke="#ffda8f" opacity="0"/>
+          <path class="dial" pathLength="1" d="M106 46 A48 48 0 1 1 74 14" stroke="currentColor" stroke-width="4"/>
+          <g transform="translate(60 60)">
+            <g class="pivot" stroke-width="7">
+              <path class="hour" stroke="currentColor" d="M0 0 H23"/>
+              <path class="minute" stroke="#ffda8f" d="M0 0 H68"/>
+            </g>
+          </g>
+        </svg>
+        <span class="word">Beyond</span>
+        <span class="label">WORKLOG</span>
+      </div>
+    </div>
+    <script>
+      (() => {
+        const opening = document.getElementById("worklogOpening");
+        if (matchMedia("(prefers-reduced-motion: reduce)").matches || document.hidden) {
+          opening.remove();
+          return;
+        }
+        const finish = () => {
+          if (!opening.isConnected) return;
+          clearTimeout(fallback);
+          document.removeEventListener("keydown", finish, true);
+          document.removeEventListener("visibilitychange", finish);
+          opening.remove();
+          opening.dispatchEvent(new Event("finished"));
+        };
+        const fallback = setTimeout(finish, 2400);
+        opening.addEventListener("animationend", event => {
+          if (event.animationName === "worklogOut") finish();
+        });
+        opening.addEventListener("click", event => {
+          event.stopPropagation();
+          finish();
+        });
+        document.addEventListener("keydown", finish, true);
+        document.addEventListener("visibilitychange", finish);
+        opening.dataset.playing = "";
+      })();
+    </script>
     <dialog id="shortcutDialog" aria-labelledby="shortcutTitle"></dialog>
     <dialog id="dailyDesk" aria-labelledby="deskTitle"></dialog>
     <dialog id="dailyWelcome" aria-labelledby="dailyTitle">
@@ -1591,6 +1636,6 @@
     <script src="./lib/workbase-live.js?v=20261217-1"></script>
     <script src="./lib/diary-tools.js?v=20261219"></script>
     <script src="./lib/daily-desk.js?v=20261219"></script>
-    <script src="./app.js?v=20261224-staff"></script>
+    <script src="./app.js?v=20261225-opening"></script>
   </body>
 </html>

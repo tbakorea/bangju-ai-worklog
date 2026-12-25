@@ -16,6 +16,10 @@ async function openPage(browser, viewport) {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(target, { waitUntil: "domcontentloaded" });
+  // Enter the application before testing hit targets underneath its launch screen.
+  const opening = page.locator("#worklogOpening");
+  if (await opening.isVisible()) await page.keyboard.press("Escape");
+  await opening.waitFor({state:"detached",timeout:3000});
   await page.waitForTimeout(500);
   return { page, errors };
 }

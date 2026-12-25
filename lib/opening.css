@@ -1,0 +1,74 @@
+/* One cold launch. The dial hands share a pivot, then form the completion tick. */
+#worklogOpening { display: none; }
+@media screen and (prefers-reduced-motion: no-preference) {
+  #worklogOpening[data-playing] {
+    position: fixed;
+    inset: 0;
+    z-index: 2147483646;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    background: radial-gradient(ellipse at 50% 42%, #064e40, #002e27 54%, #001c19);
+    color: #fffaf0;
+    cursor: pointer;
+    touch-action: manipulation;
+    user-select: none;
+    animation: worklogOut .32s 1.72s ease-in both;
+  }
+  #worklogOpening .signature {
+    display: grid;
+    justify-items: center;
+    font: 600 clamp(42px, 13vmin, 80px)/1.15 "Helvetica Neue", Arial, sans-serif;
+    letter-spacing: -.065em;
+    margin-bottom: .32em;
+  }
+  #worklogOpening svg {
+    display: block;
+    width: 2.15em;
+    height: 2.15em;
+    margin-bottom: .26em;
+    overflow: visible;
+    fill: none;
+    stroke-linecap: round;
+  }
+  #worklogOpening .dial {
+    stroke-dasharray: 1;
+    animation: worklogDraw .84s cubic-bezier(.3,.65,.25,1) both;
+  }
+  #worklogOpening .pivot {animation: worklogPivot .35s 1s ease-in-out both}
+  #worklogOpening .hour {animation: worklogHour 1.35s ease-in-out both}
+  #worklogOpening .minute {stroke-dasharray:68;animation: worklogMinute 1.35s cubic-bezier(.45,0,.2,1) both}
+  #worklogOpening .halo {
+    transform-origin: center;
+    animation: worklogHalo .56s 1.16s ease-out both;
+  }
+  #worklogOpening .word {animation: worklogWord .72s .1s ease-out both}
+  #worklogOpening .label {
+    margin-top: 1.2em;
+    padding-left: .52em;
+    letter-spacing: .52em;
+    color: #f1d899;
+    font-size: .235em;
+    font-weight: 500;
+    animation: worklogWord .68s .36s ease-out both;
+  }
+}
+@keyframes worklogDraw {from {stroke-dashoffset:1} to {stroke-dashoffset:0}}
+@keyframes worklogPivot {to {transform:translate(-6px,10px)}}
+@keyframes worklogHour {
+  0% {transform:rotate(198deg)}
+  74% {transform:rotate(228deg)}
+  100% {transform:rotate(225deg);stroke:#ffda8f}
+}
+@keyframes worklogMinute {
+  0% {transform:rotate(-405deg);stroke-dashoffset:30}
+  74% {transform:rotate(-45deg);stroke-dashoffset:30}
+  100% {transform:rotate(-45deg);stroke-dashoffset:0}
+}
+@keyframes worklogHalo {
+  from {opacity:0;transform:scale(.88)}
+  30% {opacity:.48}
+  to {opacity:0;transform:scale(1.42)}
+}
+@keyframes worklogWord {from {opacity:0;transform:translateY(10px)}}
+@keyframes worklogOut {to {opacity:0;visibility:hidden}}

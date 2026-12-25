@@ -13001,7 +13001,14 @@ async function applySession(session) {
   // requests.
   const initialLandingView = getInitialLandingView();
   switchView(initialLandingView, { skipRemoteRefresh: true });
-  if (!window.DailyDesk?.welcome()) showDailyWelcome();
+  // Let data hydrate immediately. Only the welcome dialog waits for the signature.
+  const welcome = () => {
+    if (authState.user?.id !== nextUserId || activeView !== initialLandingView || !isProfileApproved()) return;
+    if (!window.DailyDesk?.welcome()) showDailyWelcome();
+  };
+  const opening = document.getElementById("worklogOpening");
+  if (opening) opening.addEventListener("finished", welcome, { once: true });
+  else welcome();
   renderAuthStatus("업무기록을 최신 상태로 불러오는 중입니다.");
   await loadRemoteWorklogForActiveDate();
   // 서버 원장을 먼저 병합한 뒤, 같은 로그인 계정·직원·날짜에만 속하는
