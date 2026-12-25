@@ -126,6 +126,7 @@
           </button>
         <div class="main-menu-more-panel" id="mainMenuMorePanel" role="group" aria-label="더보기 메뉴" hidden>
             <span class="main-menu-section-label main-menu-tool-label">더보기</span>
+            <button class="main-menu-tool" type="button" data-work-report="daily"><strong>보고서</strong><small>일일 · 주간 · 맞춤 출력</small></button>
             <button class="main-menu-tool" type="button" data-menu-view="report"><strong>알림·보고</strong><small>보고·공지·업무전달</small></button>
             <button class="main-menu-tool" type="button" data-menu-view="attendance"><strong>노무·휴가</strong><small>근태·휴가·월마감</small></button>
             <button class="main-menu-tool" type="button" data-menu-view="ai"><strong>성장·코칭</strong><small>매뉴얼·AI 미션</small></button>
@@ -654,6 +655,7 @@
         <footer>
           <button type="button" data-file-options aria-controls="worklogFormats" aria-expanded="false">저장·공유 ▾</button>
           <div id="worklogFormats" class="desk-formats" hidden>
+            <button type="button" data-work-report="custom">맞춤 보고서</button>
           <button type="button" id="worklogReportImageButton">JPEG 저장</button>
           <button type="button" id="worklogReportPngButton">PNG 저장</button>
           <button type="button" id="worklogReportPdfButton">PDF 저장</button>
@@ -979,6 +981,7 @@
           <button type="button" id="fitnessReportConfirmButton" hidden>센터 보고 확정</button>
           <button type="button" data-file-options aria-controls="fitnessFormats" aria-expanded="false">저장·공유 ▾</button>
           <div id="fitnessFormats" class="desk-formats" hidden>
+            <button type="button" data-work-report="custom">맞춤 보고서</button>
           <button type="button" id="fitnessReportImageButton">사진 저장</button>
           <button type="button" id="fitnessReportPngButton">PNG 저장</button>
           <button type="button" id="fitnessReportPdfButton">PDF 저장</button>
@@ -1191,8 +1194,9 @@
             <div>
               <p>Report Vault</p>
               <h3>날짜별 보고서 보관함</h3>
-              <span>비욘드 피트니스 센터운영현황과 직원별 업무일지를 기준일별로 확인합니다. 다른 사업장은 순차 확장합니다.</span>
+              <span>비욘드 피트니스 센터운영현황과 직원별 업무일지를 기준일별로 확인합니다. 개인·사업장·전체 출력은 맞춤 보고서를 이용하세요.</span>
             </div>
+            <button type="button" data-work-report="custom">맞춤 보고서</button>
             <strong id="reportArchiveCount">0건</strong>
           </header>
           <div class="report-archive-controls" aria-label="보고서 보관함 필터">
@@ -1636,6 +1640,8 @@
     <script src="./lib/workbase-live.js?v=20261217-1"></script>
     <script src="./lib/diary-tools.js?v=20261219"></script>
     <script src="./lib/daily-desk.js?v=20261219"></script>
-    <script src="./app.js?v=20261225-opening"></script>
+    <link rel="stylesheet" href="./lib/work-reports.css?v=1">
+    <script src="./app.js?v=20261225-reports"></script>
+    <script src="./lib/work-reports.js?v=1"></script>
   </body>
 </html>

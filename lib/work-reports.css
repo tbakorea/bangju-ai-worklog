@@ -1,0 +1,203 @@
+#workReports {
+  color: #173932;
+  background: #f4f8f6;
+  border: 0;
+  border-radius: 20px;
+  padding: 0;
+  width: min(1060px, 96vw);
+  height: min(92dvh, 940px);
+  max-width: 96vw;
+  max-height: 94dvh;
+  margin: auto;
+  overflow: hidden;
+  box-shadow: 0 16px 64px #00241e38;
+}
+#workReports[open] {
+  display: flex;
+  flex-direction: column;
+}
+#workReports::backdrop {
+  background: #092c2866;
+}
+#workReports [hidden] {
+  display: none !important;
+}
+#workReports * {
+  box-sizing: border-box;
+  min-width: 0;
+}
+#workReports header,
+#workReports footer {
+  position: static;
+  padding: 12px 18px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: white;
+  justify-content: space-between;
+}
+#workReports header strong {
+  font-size: 20px;
+}
+#workReports .wr-body {
+  display: grid;
+  grid-template-columns: 338px 1fr;
+  overflow: auto;
+  flex: 1;
+  overscroll-behavior: contain;
+}
+#workReports form,
+#workReports section {
+  padding: 18px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+#workReports form {
+  background: #fff;
+}
+#workReports form > * {
+  flex: none;
+}
+#workReports :is(button, select, input, textarea),
+.report-archive-card [data-work-report] {
+  font: inherit;
+  font-size: 15px;
+  border: 1px solid #cddfd9;
+  background: white;
+  color: #153f35;
+  padding: 8px;
+  border-radius: 10px;
+  min-height: 44px;
+  width: 100%;
+  margin: 0;
+}
+#workReports button,
+.report-archive-card [data-work-report] {
+  font-weight: 680;
+  cursor: pointer;
+  background: #ecf6f2;
+  border: 0;
+}
+#workReports header button,
+.report-archive-card [data-work-report] {
+  width: auto;
+  min-width: 44px;
+}
+#workReports button.wr-main {
+  background: #00634f;
+  color: white;
+}
+#workReports label {
+  font-size: 14px;
+  display: grid;
+  gap: 5px;
+  font-weight: 600;
+}
+#workReports :is(input, select, textarea) {
+  font-size: 16px;
+  font-weight: 450;
+}
+#workReports :disabled {
+  opacity: 1;
+  background: #f4f7f6;
+}
+#workReports :is(small, p) {
+  font-size: 13px;
+  color: #506860;
+  line-height: 1.6;
+  margin: 0;
+}
+#workReports :is(fieldset, .wr-pair) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  border: none;
+  margin: 0;
+  padding: 0;
+}
+#workReports fieldset {
+  margin: 14px 0;
+}
+#workReports legend {
+  font-size: 14px;
+  font-weight: 700;
+  margin-bottom: 10px;
+}
+#workReports fieldset label {
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+}
+#workReports input[type="checkbox"] {
+  width: 19px;
+  height: 19px;
+  min-height: 0;
+  accent-color: #00634f;
+}
+#workReports .wr-extra div {
+  display: grid;
+  grid-template-columns: 1fr 1.5fr 40px;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+#workReports .wr-admin details {
+  font-size: 14px;
+}
+#workReports .wr-admin summary {
+  padding: 10px 0;
+  cursor: pointer;
+}
+#workReports .wr-admin div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 0;
+  border-bottom: 1px solid #ddd;
+  justify-content: space-between;
+}
+#workReports .wr-admin button {
+  width: auto;
+  flex: none;
+}
+#workReports canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: 12px;
+  box-shadow: 0 2px 10px #1232;
+}
+#workReports footer {
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+  border-top: 1px solid #dbe5df;
+}
+@media (max-width: 700px) {
+  #workReports .wr-body {
+    display: block;
+  }
+  #workReports form,
+  #workReports section {
+    overflow: visible;
+    padding: 12px;
+  }
+  #workReports footer {
+    padding-inline: 7px;
+    gap: 4px;
+  }
+  #workReports footer > * {
+    padding-inline: 3px;
+    font-size: 14px;
+  }
+  #workReports input[type="date"] {
+    appearance: none;
+    padding: 4px;
+    font-size: 14px;
+  }
+}
+@media (max-width: 355px) {
+  #workReports .wr-pair,
+  #workReports fieldset {
+    grid-template-columns: 1fr;
+  }
+}

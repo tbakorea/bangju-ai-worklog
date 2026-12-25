@@ -7648,6 +7648,7 @@ function renderPulse(target) {
   host.innerHTML = `
     <div class="pulse-head"><div><small>BEYOND OS　 /　 ${escapeHtml(day)}</small>
       <h2>${blocks.length ? `지원·보류 확인 ${blocks.length}명` : heading}</h2></div>
+      <button type="button" data-work-report="daily">보고서 ↗</button>
       <button type="button" data-surface>${target === "executive" ? "통합관제" : canAccessAllWorklogs() ? "전체 일지" : "사업장 일지"} ↗</button></div>
     <button type="button" data-desk>경영 브리핑 · 기록 검색 · 목표 계산 ↗</button>
     <div class="pulse-grid">
@@ -7686,6 +7687,7 @@ function renderPulse(target) {
     const button = event.target.closest("button");
     if (!button || activeView !== target || !canAccessControlTower() || !isProfileApproved() || day !== getActiveDateKey()) return;
     const data = button.dataset;
+    if ("workReport" in data) return;
     if ("desk" in data) return window.DailyDesk?.manager();
     if ("week" in data) return readPulseWeek(groups, day, target);
     if ("case" in data) {
@@ -12529,6 +12531,8 @@ function renderMainMenuVisibility() {
   const moreToggle = document.getElementById("mainMenuMoreToggle");
   const morePanel = document.getElementById("mainMenuMorePanel");
   const hasVisibleCore = Boolean(core && [...core.querySelectorAll("[data-menu-view]")].some((item) => !item.hidden));
+  const reportsMenu = morePanel?.querySelector("[data-work-report]");
+  if (reportsMenu) reportsMenu.hidden = !authState.user || !isProfileApproved();
   const hasVisibleMore = Boolean(morePanel && [...morePanel.querySelectorAll("button")].some((item) => !item.hidden));
   if (core) core.hidden = !hasVisibleCore;
   if (isExplicitlySignedOut()) {
@@ -26694,6 +26698,10 @@ function getReportArchiveEmployees(siteId = "all") {
     && isAssignedWorklogEmployee(profileEmployee)
     && String(profileEmployee.name || "").trim();
   const list = shouldIncludeProfile ? [profileEmployee, ...roster] : roster;
+  if (authState.user && !isRepresentativeProfile()) {
+    return list.filter(employee => canEditEmployeeSlot(getEmployeeWorklogId(employee))
+      && (siteId === "all" || getReportArchiveSiteId(employee) === siteId));
+  }
   return list
     .filter((employee) => !isRepresentativeWorklogEmployee(employee))
     .filter((employee) => siteId === "all" || getReportArchiveSiteId(employee) === siteId);
@@ -26978,7 +26986,7 @@ function buildReportArchiveItems(settings = getReportArchiveSettings()) {
       .forEach((employee) => items.push(buildLaborArchiveReport(employee, settings.dateKey)));
     return items;
   }
-  if (settings.type === "all" || settings.type === "site" || settings.type === "fitness") {
+  if ((!authState.user || isRepresentativeProfile()) && (settings.type === "all" || settings.type === "site" || settings.type === "fitness")) {
     sites
       .filter((site) => settings.type !== "fitness" || site.id === "fitness")
       .forEach((site) => items.push(buildSiteArchiveReport(site, settings.dateKey)));
@@ -28596,7 +28604,19 @@ async function requestWorklogReportAiCoaching(model = buildWorklogDailyReportMod
   }
 }
 
+// Cross-person exports must be built from the server projection, never the
+// local collaboration cache (which may include broader read-only records).
+function routeScopedReport(employee, center = false) {
+  if (!authState.user || isRepresentativeProfile()) return false;
+  if (center && isActiveFitnessManagerEmail(authState.user.email) && canConfirmFitnessCenterReport()) return false;
+  if (!center && (canEditEmployeeSlot(getEmployeeWorklogId(employee || {})) || employee?.sourceProfileId === authState.user.id)) return false;
+  const profileId = employee?.sourceProfileId || getEmployeeSourceProfileRow(employee || {})?.id || String(employee?.id || "").replace(/^profile-/, "");
+  window.WorkReports?.open("custom", getActiveDateKey(), center ? "" : profileId || "unknown", center ? "비욘드 · 피트니스" : "");
+  return true;
+}
+
 function openWorklogReportSheet() {
+  if (routeScopedReport(getSelectedEmployee())) return;
   const backdrop = document.getElementById("worklogReportBackdrop");
   const sheet = document.getElementById("worklogReportSheet");
   const subtitle = document.getElementById("worklogReportSubtitle");
@@ -30185,6 +30205,8 @@ async function requestFitnessReportAiCoaching(model = buildFitnessReportModel(),
 }
 
 function openFitnessReportSheet() {
+  const selected = getCurrentFitnessLogPage();
+  if (routeScopedReport(selected?.employee, selected?.type === "center")) return;
   const backdrop = document.getElementById("fitnessReportBackdrop");
   const sheet = document.getElementById("fitnessReportSheet");
   const preview = document.getElementById("fitnessReportPreview");
@@ -31225,6 +31247,7 @@ async function shareReportArtifacts({ canvas, base, title, text }) {
 }
 
 function splitReportCanvasIntoA4Pages(canvas) {
+  if (Array.isArray(canvas)) return canvas;
   const pageRatio = 297 / 210;
   const sourcePageHeight = Math.max(1, Math.round(canvas.width * pageRatio));
   const pages = [];
