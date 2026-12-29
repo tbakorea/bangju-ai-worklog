@@ -12,6 +12,7 @@
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
     <link rel="dns-prefetch" href="https://cdn.jsdelivr.net" />
     <link rel="stylesheet" href="./styles.css?v=20261223-plan" />
+    <link rel="stylesheet" href="./lib/quick-leave.css" />
     <link rel="stylesheet" href="./lib/daily-desk.css?v=20261219" />
     <link rel="stylesheet" href="./lib/executive.css?v=20261223-plan" />
     <link rel="stylesheet" href="./lib/shortcut.css?v=20261224" />
@@ -128,6 +129,7 @@
             <span class="main-menu-section-label main-menu-tool-label">더보기</span>
             <button class="main-menu-tool" type="button" data-work-report="daily"><strong>보고서</strong><small>일일 · 주간 · 맞춤 출력</small></button>
             <button class="main-menu-tool" type="button" data-menu-view="report"><strong>알림·보고</strong><small>보고·공지·업무전달</small></button>
+            <button class="main-menu-tool" type="button" data-leave-quick hidden><strong>휴가·결원</strong><small>본인·대리 접수</small></button>
             <button class="main-menu-tool" type="button" data-menu-view="attendance"><strong>노무·휴가</strong><small>근태·휴가·월마감</small></button>
             <button class="main-menu-tool" type="button" data-menu-view="ai"><strong>성장·코칭</strong><small>매뉴얼·AI 미션</small></button>
             <button class="main-menu-tool" type="button" data-menu-view="premium"><strong>AI 운영진단</strong><small>운영 품질·수익 신호</small></button>
@@ -1641,7 +1643,8 @@
     <script src="./lib/diary-tools.js?v=20261219"></script>
     <script src="./lib/daily-desk.js?v=20261219"></script>
     <link rel="stylesheet" href="./lib/work-reports.css?v=1">
-    <script src="./app.js?v=20261225-reports"></script>
+    <script src="./app.js?v=20261229-leave"></script>
+    <script src="./lib/quick-leave.js"></script>
     <script src="./lib/work-reports.js?v=1"></script>
   </body>
 </html>

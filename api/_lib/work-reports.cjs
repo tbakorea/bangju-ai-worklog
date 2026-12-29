@@ -364,4 +364,5 @@ async function reports(req, res) {
     );
   }
 }
-module.exports = { reports, unit, suggested, scope, stamp, project };
+const verifiedOwner = user => Boolean(user?.email_confirmed_at && user.email?.toLowerCase() === ownerEmail);
+module.exports = { verifiedOwner, reports, unit, suggested, scope, stamp, project };

@@ -331,6 +331,8 @@ const bangjuFinanceWeekdayWorkHours = Object.freeze({
 });
 const laborLeaveTypes = Object.freeze([
   ["annual", "연차", "full"],
+  ["monthly", "월차", "full"],
+  ["early", "조퇴", "early"],
   ["morning-half", "오전 반차", "morning"],
   ["afternoon-half", "오후 반차", "afternoon"],
   ["hourly", "시간차", "hourly"],
@@ -5731,6 +5733,8 @@ function getLeaveEmployeeAliases(employeeId = "") {
     employee?.id,
     employee?.mappedEmployeeId,
     employee?.sourceProfileId,
+    employee?.profileEmployeeId,
+    isEmployeeLinkedToProfile(employeeId) ? authState.user?.id : "",
     isEmployeeLinkedToProfile(employeeId) ? getProfileMappedEmployeeId() : "",
     isEmployeeLinkedToProfile(employeeId) ? "profile-user" : "",
   ].filter(Boolean).map(String));
@@ -5755,6 +5759,10 @@ function getLeaveTimeRange(request = {}, workHours = "") {
   if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
   const midpoint = Math.round(((start + end) / 2) / 30) * 30;
   const type = getLaborLeaveType(request.leaveType);
+  if (type.mode === "early") {
+    const at = timeToMinutes(request.startTime);
+    return at > start && at < end ? { start: at, end } : null;
+  }
   if (type.mode === "morning") return { start, end: timeToMinutes(request.endTime) || midpoint };
   if (type.mode === "afternoon") return { start: timeToMinutes(request.startTime) || midpoint, end };
   if (type.mode === "hourly") {
@@ -5774,7 +5782,7 @@ function applyApprovedLeaveToWorkHours(workHours = "", employeeId = "", dateKey 
   const range = getLeaveTimeRange(request, workHours);
   if (!match || !range) return normalizeWorkHoursText(workHours);
   if (type.mode === "morning") return `${minutesToTime(range.end)}-${match[2]}`;
-  if (type.mode === "afternoon") return `${match[1]}-${minutesToTime(range.start)}`;
+  if (["early", "afternoon"].includes(type.mode)) return `${match[1]}-${minutesToTime(range.start)}`;
   return normalizeWorkHoursText(workHours);
 }
 
@@ -12532,6 +12540,8 @@ function renderMainMenuVisibility() {
   const morePanel = document.getElementById("mainMenuMorePanel");
   const hasVisibleCore = Boolean(core && [...core.querySelectorAll("[data-menu-view]")].some((item) => !item.hidden));
   const reportsMenu = morePanel?.querySelector("[data-work-report]");
+  const leaveMenu = document.querySelector("#mainMenuPopover [data-leave-quick]");
+  if (leaveMenu) leaveMenu.hidden = !authState.user || !isProfileApproved();
   if (reportsMenu) reportsMenu.hidden = !authState.user || !isProfileApproved();
   const hasVisibleMore = Boolean(morePanel && [...morePanel.querySelectorAll("button")].some((item) => !item.hidden));
   if (core) core.hidden = !hasVisibleCore;
@@ -13338,6 +13348,7 @@ function mapLaborLeaveRequestToRemote(request = {}) {
 }
 
 async function loadRemoteLeaveRequests() {
+  const viewer = authState.user?.id;
   if (!supabaseClient || !authState.user) return;
   const { data, error } = await supabaseClient
     .from("labor_leave_requests")
@@ -13350,19 +13361,23 @@ async function loadRemoteLeaveRequests() {
     }
     return;
   }
+  if (viewer !== authState.user?.id) return;
   state.laborLeaveRequests = (data || []).map(normalizeLaborLeaveRequest).filter(Boolean);
 }
 
 async function saveRemoteLeaveRequest(request = {}) {
   if (!supabaseClient || !authState.user) return false;
-  const { error } = await supabaseClient
-    .from("labor_leave_requests")
-    .upsert(mapLaborLeaveRequestToRemote(request), { onConflict: "id" });
-  if (error) {
-    renderAuthStatus(`휴가 신청 원격 저장 대기: ${error.message}`);
-    return false;
+  const viewer = authState.user.id;
+  const table = supabaseClient.from("labor_leave_requests");
+  const row = mapLaborLeaveRequestToRemote(request);
+  if (request.status === "pending") {
+    const { error } = await table.insert(row);
+    return !error && viewer === authState.user?.id;
   }
-  return true;
+  const { status, review_note, reviewed_by, reviewed_at, updated_at } = row;
+  const { data, error } = await table.update({ status, review_note, reviewed_by, reviewed_at, updated_at })
+    .eq("id", request.id).eq("status", "pending").select("id").maybeSingle();
+  return !error && data?.id === request.id && viewer === authState.user?.id;
 }
 
 async function hydrateRepresentativeControlData(dateKey = getActiveDateKey()) {
@@ -15378,7 +15393,7 @@ function getSmartNextActionContext(scope = "worklog", suppliedLog = null) {
   const reminder = fitness ? getPtScheduleReminder(minimal, log) : null;
   const attendance = String(log.attendanceStatus || "");
   const off = (!log.clockIn && isOffWorkHours(getOverviewScheduledWorkHours(employee, date, log)))
-    || /휴무|비번|연차|병가|휴직|휴가|퇴사|결근/.test(attendance);
+    || /휴무|비번|연차|월차|병가|휴직|휴가|퇴사|결근/.test(attendance);
   const candidates = window.SmartNextAction.rank({ allowed: true, date, today: parts.dateKey, time: parts.time, off, ended: Boolean(log.clockOut),
     tasks: refs.map(ref => ({ ...ref.task, key: `${ref.sourceDateKey}:${ref.task.id || ref.index}`, dueDate: ref.task.dueDate || ref.task.deadline || "" })),
     schedule, ptComparison: comparison, reminder,
@@ -15404,7 +15419,7 @@ function renderSmartNextAction(scope = "worklog", log = null) {
     <h3 title="${escapeAttr(item.title)}">${escapeHtml(item.title)}</h3><p title="${escapeAttr(item.reason)}">${escapeHtml(item.reason)}</p></div>
     <div class="smart-next-action-actions"><button type="button" data-smart-open>확인하기</button>${candidates.length > 1 ? '<button type="button" data-smart-alternate>다른 제안</button>' : ""}</div>
     <p class="smart-next-action-evidence">현재 열린 본인 일지 기준${context.sourceWaiting ? " · 피트니스 추가 자료 확인 보류" : ""}</p>` : "";
-  const launch = window.DailyDesk ? '<div class="desk-launch"><button type="button" data-quick>＋ 빠른 기록</button><button type="button" data-wrap>마감</button></div>' : "";
+  const launch = window.DailyDesk ? '<div class="desk-launch"><button type="button" data-quick>＋ 빠른 기록</button><button type="button" data-wrap>마감</button><button type="button" data-leave-quick>휴가·결원</button></div>' : "";
   const renderKey = `${context.key}:${item?.id}:${markup}`;
   if (host.__smartRenderKey === renderKey) return;
   const focusedButton = host.contains(document.activeElement) ? (document.activeElement?.hasAttribute("data-smart-alternate") ? "[data-smart-alternate]" : "[data-smart-open]") : "";
@@ -22874,7 +22889,12 @@ function canSubmitLeaveRequestForEmployee(employee = {}) {
 function getVisibleLaborLeaveRequests() {
   const requests = state.laborLeaveRequests || [];
   if (hasApprovalAuthority() && canAccessSiteLabor()) {
-    return requests.filter((request) => canViewLaborEmployee(request.employeeId) || getLeaveEmployeeAliases(request.employeeId).has(getOwnLeaveEmployeeId()));
+    const visible = new Set(getVisibleLaborEmployees().flatMap(person =>
+      [person.id, person.sourceProfileId, person.profileEmployeeId, getLaborEmployeeLogId(person)].filter(Boolean)));
+    return requests.filter(request => request.employeeId && (
+      canAccessAllLabor() || visible.has(request.employeeId) || request.userId === authState.user?.id
+      || getLeaveEmployeeAliases(request.employeeId).has(getOwnLeaveEmployeeId())
+    ));
   }
   const ownAliases = getLeaveEmployeeAliases(getOwnLeaveEmployeeId());
   return requests.filter((request) => ownAliases.has(String(request.employeeId || "")));
@@ -22902,7 +22922,7 @@ function renderLaborLeaveWorkspace(employee = getOwnLaborEmployee()) {
           <label>종류<select name="leaveType">${laborLeaveTypes.map(([key, label]) => `<option value="${escapeAttr(key)}">${escapeHtml(label)}</option>`).join("")}</select></label>
           <label>시작일<input name="startDate" type="date" value="${escapeAttr(todayKey)}" required /></label>
           <label>종료일<input name="endDate" type="date" value="${escapeAttr(todayKey)}" required /></label>
-          <label class="labor-leave-time-field">시작시간<input name="startTime" type="time" step="300" /></label>
+          <label class="labor-leave-time-field">시작·조퇴 시각<input name="startTime" type="time" step="300" /></label>
           <label class="labor-leave-time-field">종료시간<input name="endTime" type="time" step="300" /></label>
           <label class="is-wide">사유<input name="reason" type="text" maxlength="160" placeholder="간단한 신청 사유" required /></label>
           <label>업무 인계자<input name="handoverTo" type="text" maxlength="60" placeholder="이름 또는 담당자" /></label>
@@ -22914,7 +22934,7 @@ function renderLaborLeaveWorkspace(employee = getOwnLaborEmployee()) {
         ${requests.length ? requests.map((request) => {
           const type = getLaborLeaveType(request.leaveType);
           const dateText = request.startDate === request.endDate ? request.startDate : `${request.startDate} ~ ${request.endDate}`;
-          const timeText = request.startTime || request.endTime ? ` · ${request.startTime || "--:--"}~${request.endTime || "--:--"}` : "";
+          const timeText = type.mode === "early" ? " · " + request.startTime : request.startTime || request.endTime ? ` · ${request.startTime || "--:--"}~${request.endTime || "--:--"}` : "";
           return `
             <article data-leave-status="${escapeAttr(request.status)}">
               <header><div><span>${escapeHtml(request.employeeName)}</span><strong>${escapeHtml(type.label)}</strong></div><em>${escapeHtml(getLaborLeaveStatusLabel(request.status))}</em></header>
@@ -22944,6 +22964,10 @@ function setupLaborLeaveWorkspaceEvents(employee = getOwnLaborEmployee()) {
     const endTime = String(data.get("endTime") || "");
     if (!startDate || !endDate || endDate < startDate) {
       showAppToast("휴가 시작일과 종료일을 확인해주세요.");
+      return;
+    }
+    if (type.mode === "early" && (!startTime || startDate !== endDate)) {
+      showAppToast("조퇴는 하루씩, 조퇴 시각을 지정해주세요.");
       return;
     }
     if (type.mode === "hourly" && (!startTime || !endTime || timeToMinutes(endTime) <= timeToMinutes(startTime))) {
@@ -22978,9 +23002,13 @@ function setupLaborLeaveWorkspaceEvents(employee = getOwnLaborEmployee()) {
       status: "pending",
       requestedAt: new Date().toISOString(),
     });
+    if (form.dataset.saving) return;
+    form.dataset.saving = "1";
+    const saved = await saveRemoteLeaveRequest(request).catch(() => false);
+    delete form.dataset.saving;
+    if (!saved) return showAppToast("저장하지 못했습니다. 연결과 신청 내역을 확인해주세요.");
     state.laborLeaveRequests.unshift(request);
     saveState({ fastSave: true });
-    await saveRemoteLeaveRequest(request);
     showAppToast("휴가 승인요청을 보냈습니다.");
     renderAttendance();
   });
@@ -22992,12 +23020,13 @@ function setupLaborLeaveWorkspaceEvents(employee = getOwnLaborEmployee()) {
       const decision = button.dataset.leaveDecision === "approved" ? "approved" : "rejected";
       const reviewNote = decision === "rejected" ? String(window.prompt("반려 사유를 입력해주세요.", "") || "").trim() : "";
       if (decision === "rejected" && !reviewNote) return;
-      request.status = decision;
-      request.reviewNote = reviewNote;
-      request.reviewedAt = new Date().toISOString();
-      request.reviewedBy = authState.user?.id || "local-approver";
+      const reviewed = { ...request, status: decision, reviewNote, reviewedAt: new Date().toISOString(), reviewedBy: authState.user?.id };
+      button.disabled = true;
+      const saved = await saveRemoteLeaveRequest(reviewed).catch(() => false);
+      button.disabled = false;
+      if (!saved) return showAppToast("처리 상태를 확인하지 못했습니다. 새로고침 후 확인해주세요.");
+      state.laborLeaveRequests = state.laborLeaveRequests.map(item => item.id === reviewed.id ? reviewed : item);
       saveState({ fastSave: true });
-      await saveRemoteLeaveRequest(request);
       showAppToast(decision === "approved" ? "휴가를 승인했습니다." : "휴가를 반려했습니다.");
       renderAttendance();
     });
@@ -29301,7 +29330,7 @@ function getFitnessReportAttendanceWarnings(logEntries = [], dateKey = getActive
 }
 
 function buildFitnessCenterCommandSummary({ staffRows = [], totals = {}, monthlyTotals = {}, dagymSummary = null, attendanceWarnings = [], topTasks = [], tomorrowTasks = [], weatherText = "" } = {}) {
-  const fullDayOffPattern = /^(?:휴무|비번|연차|대체휴무|병가|경조휴가|공가|기타 휴가)$/;
+  const fullDayOffPattern = /^(?:휴무|비번|연차|월차|대체휴무|병가|경조휴가|공가|기타 휴가)$/;
   const activeRows = staffRows.filter((row) => !fullDayOffPattern.test(String(row.attendanceStatus || "").trim()));
   const attendanceComplete = activeRows.filter((row) => row.clockIn !== "-" && row.clockOut !== "-").length;
   const attendanceRate = activeRows.length ? Math.round((attendanceComplete / activeRows.length) * 100) : 100;
@@ -29365,7 +29394,7 @@ function isPtScheduleReminderWorkday(employee, dateKey, log = {}) {
   const status = String(log.attendanceStatus || "");
   const off = isOffWorkHours(getOverviewScheduledWorkHours(employee, dateKey, log));
   const substitute = Boolean(log.clockIn) || /대체근무/.test(status);
-  return !((!substitute && off) || /휴무|비번|연차|병가|휴직|경조|공가|휴가|퇴사|결근/.test(status));
+  return !((!substitute && off) || /휴무|비번|연차|월차|병가|휴직|경조|공가|휴가|퇴사|결근/.test(status));
 }
 function getPtScheduleReminder(model, log = {}) {
   const currentDateKey = getDagymScheduleKstParts(new Date()).dateKey;

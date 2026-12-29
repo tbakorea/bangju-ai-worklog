@@ -144,6 +144,7 @@ module.exports = async function handler(request, response) {
     response.status(401).json({ ok: false, error: "로그인이 필요합니다." });
     return;
   }
+  if (request.query?.leave === "quick") return require("./_lib/quick-leave.cjs")(request,response,user,SUPABASE_URL);
   if (request.query?.bridge === "workbase") return require("./_lib/workbase").bridge(request,response,user,SUPABASE_URL,SUPABASE_ANON_KEY);
   const allowed = await verifyOperationsInsightAccess(request, user).catch(() => false);
   if (!allowed) {

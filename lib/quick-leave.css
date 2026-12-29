@@ -1,0 +1,87 @@
+#quickLeave {
+  width: min(25rem, 94vw);
+  max-height: 90dvh;
+  margin: auto;
+  padding: 20px;
+  border: none;
+  border-radius: 20px;
+  color: #173c34;
+  background: #fff;
+  box-sizing: border-box;
+}
+#quickLeave::backdrop {
+  background: rgb(10 35 28 / 50%);
+}
+#quickLeave header,
+#quickLeave .days {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+#quickLeave h2 {
+  font-size: 21px;
+  margin: 0;
+}
+#quickLeave fieldset {
+  min-width: 0;
+  border: none;
+  padding: 0;
+  margin: 0;
+}
+#quickLeave label {
+  display: block;
+  margin: 14px 0 6px;
+  font-size: 14px;
+  font-weight: 650;
+}
+#quickLeave [hidden] {
+  display: none;
+}
+#quickLeave :is(input, select, button) {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px;
+  font-size: 16px;
+  border-radius: 10px;
+  background: #f1f6f4;
+  color: inherit;
+  border: 1px solid #829890;
+  box-sizing: border-box;
+}
+#quickLeave :is(input, select) {
+  display: block;
+  margin-top: 6px;
+}
+#quickLeave header button {
+  width: 44px;
+  font-size: 22px;
+}
+#quickLeave button[type="submit"] {
+  background: #075445;
+  color: white;
+  font-weight: 700;
+}
+#quickLeave p {
+  font-size: 14px;
+  line-height: 1.55;
+  margin: 12px 0;
+}
+#quickLeave [role="status"] {
+  color: #83370a;
+  margin-bottom: 0;
+}
+body :is(#fitnessSmartNextAction, #worklogSmartNextAction),
+body .desk-launch {
+  flex-wrap: wrap;
+}
+#quickLeave summary {
+  cursor: pointer;
+  padding: 12px 0;
+  font-weight: 650;
+}
+#quickLeave details {
+  border-top: 1px solid #d7e3df;
+  margin-top: 12px;
+}
