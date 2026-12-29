@@ -66,7 +66,7 @@ async function run(engine, width, trainer = false) {
       const profile = {
         id: "qa",
         email: trainer ? "trainer@example.invalid" : "manager@example.invalid",
-        name: trainer ? "가상트레이너" : "가상센터장",
+        name: trainer ? "황보동미" : "가상센터장",
         org: "(주)비욘드컴퍼니",
         role: trainer ? "트레이너" : "센터장",
         workplace: "비욘드 피트니스",
@@ -144,6 +144,40 @@ async function run(engine, width, trainer = false) {
       await p.evaluate(() => getCurrentWorklogEmployeeId()),
       trainer ? "fitness-trainer-1" : "beyond-fitness-manager",
     );
+    await p.evaluate((isTrainer) => {
+      const person = { name: "황보동미", org: "피트니스", id: "qa" };
+      const renamed = fitnessDisplayIdentity(person);
+      if (renamed.name !== "황보나린" || renamed.id !== person.id ||
+          fitnessDisplayIdentity({ ...person, org: "방주" }).name !== person.name) throw Error("identity");
+      for (const count of [8, 12, 18, 24]) {
+        const model = buildFitnessReportModel();
+        if (isTrainer && model.writer !== "황보나린") throw Error("trainer name");
+        model.topTasks = Array(4).fill("오늘 예정 업무 확인 및 후속 조치");
+        model.schedule = Array.from({ length: count }, (_, i) => ({
+          time: String((i + 6) % 24).padStart(2, "0") + ":00", text: "QA-" + i + "-기록" + (count === 24 ? " 긴 업무 상세".repeat(32) : ""),
+        }));
+        const host = document.body.appendChild(document.createElement("div"));
+        try {
+          const root = host.attachShadow({ mode: "open" });
+          root.innerHTML = "<style>" + getFitnessSheetCss() + "</style>" + renderFitnessReportTemplate(model);
+          const pages = layoutFitnessSheets(root);
+          const rows = pages[0].querySelector(".fitness-paper-schedule tbody");
+          if (root.querySelectorAll(".fitness-paper-kpi").length !== 1 ||
+              root.querySelectorAll(".fitness-paper-tasks").length !== 2 ||
+              root.querySelectorAll(".handover").length !== 1 ||
+              pages.slice(2).some(page => !page.querySelector(".report-extra")?.children.length)) {
+            throw Error("missing supporting section or empty page");
+          }
+          if (count === 24) {
+            const saved = [...root.querySelectorAll(".fitness-paper-schedule tbody tr")].map(row => row.cells[1].textContent).filter(Boolean);
+            if (saved.length !== count || model.schedule.some(item => !saved.includes(item.text)) ||
+                pages.some(page => fitnessSheetScale(page) < 0.8)) throw Error("long schedule overflow");
+          } else if (!rows || model.schedule.some(item => !rows.textContent.includes(item.text)) ||
+              root.querySelectorAll(".fitness-paper-schedule").length !== 1 ||
+              fitnessSheetScale(pages[0]) < 0.9) throw Error("A4 timeline " + count);
+        } finally { host.remove(); }
+      }
+    }, trainer);
     await p
       .locator("#fitnessAppointmentList .fitness-appointment-summary:visible")
       .first()
@@ -160,6 +194,40 @@ async function run(engine, width, trainer = false) {
     );
     assert.deepEqual(errors, []);
     if (!baseline) {
+      await p.locator("#fitnessScheduleEditorClose").click();
+      await p.locator("#fitnessOpsSummaryButton").click();
+      const count = p.locator('#opsFields input[data-fitness-field="consultation"]');
+      assert(await count.isEnabled());
+      await count.fill("3");
+      await p.locator('#opsFields .count-cell:has(input[data-fitness-field="consultation"]) [data-add]').click();
+      assert.equal(await count.inputValue(), "4");
+      assert.equal(await p.locator("#opsFields .ops-read-value:visible").count(), 0);
+      await p.locator("#fitnessOpsCloseButton").click();
+      await p.evaluate(() => {
+        const key = getActiveDateKey();
+        const timer = authState.saveTimers?.get(key);
+        document.getElementById("fitnessLogNextPageButton").click();
+        if (timer !== authState.saveTimers?.get(key)) throw Error("navigation replaced save");
+      });
+      await p.locator("#fitnessOpsSummaryButton").click();
+      assert(!await count.isVisible());
+      await p.locator("#fitnessOpsCloseButton").click();
+      await p.locator("#fitnessLogPrevPageButton").click();
+      await p.evaluate(() => {
+        const key = getActiveDateKey();
+        const owner = getCurrentWorklogEmployeeId();
+        document.getElementById("fitnessPrevDateButton").click();
+        const records = buildRemoteSnapshot(key).employeeLogs[key];
+        if (getActiveDateKey() === key || Object.keys(records).length !== 1 ||
+            !JSON.stringify(records[owner] || {}).includes("fixture29")) {
+          throw Error("wrong date or owner after switching");
+        }
+        document.getElementById("fitnessNextDateButton").click();
+      });
+      await p.locator("#fitnessOpsSummaryButton").click();
+      assert(await count.isVisible() && await count.isEnabled());
+      assert.equal(await count.inputValue(), "4");
+      await p.locator("#fitnessOpsCloseButton").click();
       assert.match(
         await p.locator("#fitnessCoachingTickerText").textContent(),
         trainer ? /수업 마무리/ : /운영 점검/,

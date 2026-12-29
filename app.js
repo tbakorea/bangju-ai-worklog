@@ -509,6 +509,15 @@ function getProfilePlacementOverride(email = "") {
   return key ? profilePlacementOverrides[key] : null;
 }
 
+// Display correction only. Never remap accounts or grant access by name.
+function fitnessDisplayIdentity(person) {
+  if (!person || !/피트니스|fitness/i.test([person.org, person.workplace, person.mappedEmployeeId, person.id].join(" "))) return person;
+  if (String(person.name || "").replace(/\s/g, "") !== "황보동미") return person;
+  const updated = { ...person, name: "황보나린" };
+  if (String(person.nickname || "").replace(/\s/g, "") === "황보동미") updated.nickname = updated.name;
+  return updated;
+}
+
 function applyProfilePlacementOverride(profile = {}) {
   const email = normalizeEmailValue(profile.email || authState.user?.email || "");
   if (isRetiredFitnessManagerEmail(email)) return profile;
@@ -995,10 +1004,8 @@ const authState = {
     message: "직원등록 전 이메일 중복확인을 해주세요.",
   },
 };
+let fitnessRenderScope = null;
 var state = loadState();
-let dateSlideTimer = 0;
-let verticalDateSwipeTimer = 0;
-let verticalDateSwipeAnimating = false;
 let liveClockTimer = 0;
 const attendanceReminderShown = new Set();
 let calendarViewDate = parseDateKey(todayKey);
@@ -2728,7 +2735,7 @@ function getTaskDelegationRecipientId(task = {}, candidates = []) {
   const stored = String(task.delegatedToId || "").trim();
   if (stored && candidates.some((employee) => (getEmployeeWorklogId(employee) || employee.id) === stored)) return stored;
   const legacyName = String(task.delegate || "").trim();
-  const matched = candidates.find((employee) => [employee.name, employee.nickname, getEmployeeOwnLabel(employee)].filter(Boolean).includes(legacyName));
+  const matched = candidates.find((employee) => [employee.name, employee.nickname, getOriginalEmployeeLabel(employee)].filter(Boolean).includes(legacyName));
   return matched ? (getEmployeeWorklogId(matched) || matched.id || "") : "";
 }
 
@@ -4120,6 +4127,7 @@ function getFitnessEmployeeSortKey(employee = {}) {
 }
 
 function getEmployeeAdminLabel(employee = getSelectedEmployee()) {
+  employee = fitnessDisplayIdentity(employee);
   if (String(employee.role || "").trim() && String(employee.role || "").trim() === String(employee.name || "").trim()) {
     return String(employee.role || "직원").trim();
   }
@@ -4196,6 +4204,11 @@ function getPersonalizedWelcomeMessage(employee = getSelectedEmployee(), log = g
 }
 
 function getEmployeeOwnLabel(employee = getSelectedEmployee()) {
+  const display = fitnessDisplayIdentity(employee);
+  return display !== employee ? display.name : getOriginalEmployeeLabel(employee);
+}
+
+function getOriginalEmployeeLabel(employee) {
   if (employee.id === state.fitnessWritableEmployeeId && isEmployeeLinkedToProfile(employee.id)) {
     return state.profile?.nickname || employee.nickname || employee.name || "내 업무일지";
   }
@@ -4249,7 +4262,32 @@ function getFitnessPagerTitle() {
   return getEmployeeAdminLabel(current?.employee || {});
 }
 
+// Reuse only during a synchronous paint. Never carry directory data or
+// employee choices into a later input, remote response or account change.
+function withFitnessRenderScope(render) {
+  if (fitnessRenderScope) return render();
+  fitnessRenderScope = {};
+  try {
+    return render();
+  } finally {
+    fitnessRenderScope = null;
+  }
+}
+
 function getFitnessLogPages() {
+  const scope = fitnessRenderScope;
+  if (!scope) return buildFitnessLogPages();
+  const date = getActiveDateKey();
+  if (scope.date !== date || scope.user !== authState.user || scope.owner !== state.fitnessWritableEmployeeId) {
+    scope.pages = buildFitnessLogPages();
+    scope.date = date;
+    scope.user = authState.user;
+    scope.owner = state.fitnessWritableEmployeeId;
+  }
+  return scope.pages;
+}
+
+function buildFitnessLogPages() {
   const fitnessEmployees = getFitnessCenterEmployees();
   const writableEmployee = fitnessEmployees.find((employee) => (
     employee.id === state.fitnessWritableEmployeeId
@@ -4260,7 +4298,7 @@ function getFitnessLogPages() {
   return [{ type: "center", id: "fitness-center", title: "센터 운영현황" }, ...[writableEmployee, ...coworkerEmployees].filter(Boolean).map((employee) => ({
     type: "employee",
     id: getEmployeeWorklogId(employee),
-    title: employee.name,
+    title: fitnessDisplayIdentity(employee).name,
     employee,
   }))];
 }
@@ -4529,7 +4567,8 @@ function setFitnessLogPage(index) {
   state.fitnessLogPage = pageIndex;
   state.fitnessLogPageId = page?.id || "fitness-center";
   if (page?.type === "employee") state.selectedEmployeeId = page.id;
-  saveState({ fastSave: true });
+  // Navigation is not an edit. Preserve any pending input save and its owner.
+  writeStateToLocalStorage();
   renderAll();
   showFitnessPageToast(page);
 }
@@ -4556,12 +4595,9 @@ function moveFitnessLogNextPage() {
 }
 
 function animateFitnessPageTurn(delta) {
-  const view = document.getElementById("view-fitness-log");
-  if (!view) return;
-  view.classList.remove("is-turn-next", "is-turn-prev");
-  void view.offsetWidth;
-  view.classList.add(delta > 0 ? "is-turn-next" : "is-turn-prev");
-  window.setTimeout(() => view.classList.remove("is-turn-next", "is-turn-prev"), 260);
+  const pager = document.getElementById("fitnessLogPager");
+  if (!pager?.animate || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  pager.animate([{ transform: `translateX(${delta > 0 ? 3 : -3}px)` }, { transform: "none" }], {duration: 95, easing:"ease-out"});
 }
 
 function showFitnessPageToast(page = getCurrentFitnessLogPage()) {
@@ -5050,41 +5086,10 @@ function moveSelectedDate(offsetDays, animate = true) {
 }
 
 function animateDateTitle(delta, nextDateKey) {
-  const titleButtons = ["selectedDateButton", "fitnessDateButton", "overviewDateButton", "executiveDateButton", "controlTowerDateButton"]
-    .map((id) => document.getElementById(id))
-    .filter(Boolean);
-  if (!titleButtons.length) {
-    setSelectedDateKey(nextDateKey);
-    return;
-  }
-
-  clearTimeout(dateSlideTimer);
-  titleButtons.forEach((button) => {
-    button.classList.remove("slide-out-next", "slide-out-prev", "slide-in-next", "slide-in-prev");
-    void button.offsetWidth;
-    button.classList.add(delta > 0 ? "slide-out-next" : "slide-out-prev");
-  });
-
-  dateSlideTimer = window.setTimeout(() => {
-    setSelectedDateKey(nextDateKey);
-    const nextTitleButtons = ["selectedDateButton", "fitnessDateButton", "overviewDateButton", "executiveDateButton", "controlTowerDateButton"]
-      .map((id) => document.getElementById(id))
-      .filter(Boolean);
-    nextTitleButtons.forEach((button) => {
-      button.classList.remove("slide-out-next", "slide-out-prev", "slide-in-next", "slide-in-prev");
-      void button.offsetWidth;
-      button.classList.add(delta > 0 ? "slide-in-next" : "slide-in-prev");
-    });
-    window.setTimeout(() => {
-      nextTitleButtons.forEach((button) => button.classList.remove("slide-in-next", "slide-in-prev"));
-    }, 220);
-  }, 150);
-}
-
-function getActiveDateSwipePanel() {
-  if (activeView === "fitness-log") return document.getElementById("view-fitness-log");
-  if (["bangju-log", "beyond-log", "today"].includes(activeView)) return document.getElementById("view-today");
-  return null;
+  setSelectedDateKey(nextDateKey);
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const button = getActiveViewPanel()?.querySelector("#selectedDateButton, #fitnessDateButton, #overviewDateButton, #executiveDateButton, #controlTowerDateButton");
+  button?.animate?.([{ transform: `translateX(${delta > 0 ? 4 : -4}px)` }, { transform: "none" }], {duration: 100, easing:"ease-out"});
 }
 
 function isDateVerticalSwipeTargetBlocked(target) {
@@ -5123,29 +5128,6 @@ function canScrollVerticallyFromTarget(target, root, direction) {
   return canElementScrollVertically(scroller, direction);
 }
 
-function animateSelectedDateVertically(offsetDays) {
-  if (verticalDateSwipeAnimating) return;
-  const panel = getActiveDateSwipePanel();
-  if (!panel) return moveSelectedDate(offsetDays);
-  const date = parseDateKey(getActiveDateKey());
-  date.setDate(date.getDate() + offsetDays);
-  const nextDateKey = formatDateKey(date);
-  verticalDateSwipeAnimating = true;
-  clearTimeout(verticalDateSwipeTimer);
-  panel.classList.remove("date-sheet-out-next", "date-sheet-out-prev", "date-sheet-in-next", "date-sheet-in-prev");
-  void panel.offsetWidth;
-  panel.classList.add(offsetDays > 0 ? "date-sheet-out-next" : "date-sheet-out-prev");
-  verticalDateSwipeTimer = window.setTimeout(() => {
-    setSelectedDateKey(nextDateKey);
-    const nextPanel = getActiveDateSwipePanel();
-    nextPanel?.classList.add(offsetDays > 0 ? "date-sheet-in-next" : "date-sheet-in-prev");
-    window.setTimeout(() => {
-      nextPanel?.classList.remove("date-sheet-out-next", "date-sheet-out-prev", "date-sheet-in-next", "date-sheet-in-prev");
-      verticalDateSwipeAnimating = false;
-    }, 240);
-  }, 150);
-}
-
 function setupVerticalDateSwipe(panel) {
   if (!panel) return;
   let startX = 0;
@@ -5160,7 +5142,7 @@ function setupVerticalDateSwipe(panel) {
     startTarget = event.target;
     startX = event.clientX;
     startY = event.clientY;
-    blocked = verticalDateSwipeAnimating || isEditingDailyField() || isDateVerticalSwipeTargetBlocked(event.target);
+    blocked = isEditingDailyField() || isDateVerticalSwipeTargetBlocked(event.target);
   });
   panel.addEventListener("pointerup", (event) => {
     if (blocked || !startTarget || isEditingDailyField()) return;
@@ -5170,7 +5152,8 @@ function setupVerticalDateSwipe(panel) {
     const offsetDays = dy < 0 ? 1 : -1;
     const scrollDirection = dy < 0 ? 1 : -1;
     if (canScrollVerticallyFromTarget(startTarget, panel, scrollDirection)) return;
-    animateSelectedDateVertically(offsetDays);
+    startTarget = null;
+    moveSelectedDate(offsetDays);
   });
 }
 
@@ -13499,7 +13482,7 @@ async function loadRemoteWorklogForActiveDate() {
     .order("updated_at", { ascending: false })
     .limit(1)
     .maybeSingle();
-  if (authState.user?.id !== weatherUserId) return;
+  if (authState.user?.id !== weatherUserId || key !== getActiveDateKey()) return;
   if (error) {
     renderAuthStatus(`원격 불러오기 대기: ${error.message}`);
     return;
@@ -15437,9 +15420,11 @@ function renderEntries() {
   // 이전에는 한 화면을 열 때 상대 화면까지 함께 전체 렌더링하여 메뉴 전환이
   // 늦어졌습니다. 현재 활성 화면의 DOM과 계산만 갱신합니다.
   if (activeView === "fitness-log") {
-    renderFitnessWorklog();
-    refreshCurrentTimeIndicators();
-    refreshWorklogSaveStatus();
+    withFitnessRenderScope(() => {
+      renderFitnessWorklog();
+      refreshCurrentTimeIndicators();
+      refreshWorklogSaveStatus();
+    });
     return;
   }
 
@@ -21286,7 +21271,7 @@ function renderFitnessOperations(log = getSelectedLog()) {
   syncFitnessOpsFromSchedule(log);
   log.fitnessOps = { ...createFitnessOps(), ...(log.fitnessOps || {}) };
   document.querySelectorAll("[data-fitness-field]").forEach((field) => {
-    field.value = log.fitnessOps[field.dataset.fitnessField] || "";
+    field.value = log.fitnessOps[field.dataset.fitnessField] ?? "";
     applyFitnessOpsFieldSourceStyle(field, log);
   });
   renderFitnessOpsSummaryButton(log);
@@ -21378,6 +21363,8 @@ function renderOpsCheck(log, day = opsEvidence.get(log)) {
   if (!status) return;
   const editable = activeView === "fitness-log" && canEditCurrentWorklog("fitness-log") && isCurrentFitnessLogEditable();
   const derived = collectFitnessOpsFromSchedule(log);
+  const grid = document.querySelector("#opsFields .fitness-ops-grid");
+  grid.classList.toggle("is-viewer", !editable);
   const differences = [];
   document.querySelectorAll("#opsFields input[type=number][data-fitness-field]").forEach(field => {
     const key = field.dataset.fitnessField;
@@ -21401,6 +21388,18 @@ function renderOpsCheck(log, day = opsEvidence.get(log)) {
       label.replaceWith(cell);
       cell.append(label, actions);
     }
+    // Keep the editor for the owner. Render a readable value even when
+    // Safari would dim or hide a disabled number input.
+    let value = label.querySelector(".ops-read-value");
+    if (!value) {
+      value = document.createElement("strong");
+      value.className = "ops-read-value";
+      label.append(value);
+    }
+    const recorded = log.fitnessOps?.[key];
+    const missing = recorded == null || String(recorded).trim() === "";
+    value.textContent = editable ? "" : missing ? "—" : actual.toLocaleString("ko-KR") + "건";
+    label.dataset.valueSource = !editable && missing ? "기록 없음" : manual ? "작성자 확정" : "자동 집계";
     actions.hidden = !editable;
     actions.lastChild.hidden = !manual;
     actions.onclick = event => {
@@ -27782,7 +27781,7 @@ function summarizeFitnessReportRows(logEntries = [], dateKey = getActiveDateKey(
       no: index + 1,
       employeeId: getEmployeeWorklogId(employee),
       role: employee.role || "직원",
-      name: employee.name || getEmployeeOwnLabel(employee),
+      name: fitnessDisplayIdentity(employee).name || getEmployeeOwnLabel(employee),
       clockIn: formatReportClock(log.clockIn),
       clockOut: formatReportClock(log.clockOut),
       workDuration: formatReportWorkDuration(workMinutes),
@@ -29420,9 +29419,9 @@ function getFitnessReportAttendanceWarnings(logEntries = [], dateKey = getActive
     if (!missing.length) return [];
     return [{
       employeeId: getEmployeeWorklogId(employee),
-      name: employee.name || getEmployeeOwnLabel(employee),
+      name: fitnessDisplayIdentity(employee).name || getEmployeeOwnLabel(employee),
       missing,
-      message: `${employee.name || getEmployeeOwnLabel(employee)} ${missing.join("·")}시간 미기록`,
+      message: `${fitnessDisplayIdentity(employee).name || getEmployeeOwnLabel(employee)} ${missing.join("·")}시간 미기록`,
     }];
   });
 }
@@ -29688,7 +29687,7 @@ function buildFitnessReportModel(options = {}) {
     confirmation,
     canConfirmCenterReport: isCenter && canConfirmFitnessCenterReport(dateKey),
     dateLabel: formatKoreanDate(dateKey),
-    writer: isCenter ? centerManager.name || getEmployeeOwnLabel(centerManager) || "센터장" : employee.name || getEmployeeOwnLabel(employee),
+    writer: isCenter ? fitnessDisplayIdentity(centerManager).name || getEmployeeOwnLabel(centerManager) || "센터장" : fitnessDisplayIdentity(employee).name || getEmployeeOwnLabel(employee),
     role: isCenter ? centerManager.role || "센터장" : employee.role || "직원",
     clock: isCenter ? "센터 취합" : `${sourceLog.clockIn || "-"} ~ ${sourceLog.clockOut || "-"}`,
     weather,
@@ -31078,6 +31077,10 @@ function getFitnessSheetCss() {
   .fitness-paper-brief-kpis strong {font-size:23px}
   .fitness-paper-mission-summary {grid-template-columns:120px 1fr}
   .fitness-paper-operating-brief > footer {font-size:14px}
+  .fitness-report-page.compact-log {padding:32px;gap:12px}
+  .fitness-report-page.compact-log .fitness-paper-top :is(dt,dd) {padding:6px 12px;min-height:0}
+  .fitness-report-page.compact-log .fitness-paper-tasks p {min-height:0;padding:5px 10px}
+  .fitness-report-page.compact-log .fitness-paper-summary .fitness-paper-kpi div {min-height:0;padding:8px}
   .fitness-report-page.compact-log .fitness-paper-schedule td {height:32px;font-size:18px;padding:4px 8px}
   .fitness-report-page .fitness-paper-center-ops-table :is(th,td) {font-size:17px!important;padding:10px 4px!important;line-height:1.24!important}
   .fitness-report-page .fitness-paper-center-ops-table .fitness-paper-group-row th {font-size:19px!important}
@@ -31139,13 +31142,20 @@ function layoutFitnessSheets(container) {
       if (journal.scrollHeight <= limit) break;
       if (!row.cells[1].textContent.trim()) row.remove();
     }
-    if (journal.scrollHeight > 1920 && rows.rows.length > 1) {
-      const continuation = rows.closest("section").cloneNode(true);
-      continuation.querySelector("h3").textContent = "시간별 세부업무 · 계속";
-      const rest = continuation.querySelector("tbody");
-      rest.replaceChildren();
-      while (journal.scrollHeight > limit && rows.rows.length > 1) rest.prepend(rows.lastElementChild);
-      extra.prepend(continuation);
+    // Prefer a single timeline. Move secondary sections before shrinking text.
+    for (const selector of [".handover", ".fitness-paper-kpi", ".fitness-paper-tasks"]) {
+      if (journal.scrollHeight <= 1820) break;
+      const section = journal.querySelector(selector)?.closest("section");
+      if (section) extra.prepend(section);
+    }
+    // Exception for unusually long multiline entries after all other sections moved.
+    if (journal.scrollHeight > 2040 && rows.rows.length > 1) {
+      const rest = rows.closest("section").cloneNode(true);
+      rest.querySelector("h3").textContent += " · 계속";
+      const tail = rest.querySelector("tbody");
+      tail.replaceChildren();
+      while (journal.scrollHeight > limit && rows.rows.length > 1) tail.prepend(rows.lastElementChild);
+      extra.prepend(rest);
     }
   }
   if (journal.scrollHeight > 1920) {
@@ -31154,9 +31164,34 @@ function layoutFitnessSheets(container) {
   }
   // Keep whole tables and coaching cards together, even for variable-length notes.
   while (brief.scrollHeight > 1880 && body.lastElementChild) extra.prepend(body.lastElementChild);
+  const pages = [journal, brief];
   if (!extra.children.length) appendix.remove();
-  else journal.querySelector(".page-band b").textContent = "업무일지　·　상세 기록 3쪽";
-  return [journal, brief, ...(appendix.parentNode ? [appendix] : [])];
+  else {
+    journal.querySelector(".page-band b").textContent = "업무일지　·　상세 기록 3쪽부터";
+    let page = appendix;
+    pages.push(page);
+    while (page.scrollHeight > 2040) {
+      const content = page.querySelector(".report-extra");
+      const table = content.querySelector(".fitness-paper-schedule tbody");
+      if (content.children.length < 2 && (!table || table.rows.length < 2)) break;
+      const next = page.cloneNode(true);
+      const target = next.querySelector(".report-extra");
+      target.replaceChildren();
+      next.querySelector(".detail-head small").textContent = "BEYOND FITNESS　/　" + String(pages.length + 1).padStart(2, "0");
+      page.after(next);
+      while (page.scrollHeight > limit && content.children.length > 1) target.prepend(content.lastElementChild);
+      if (page.scrollHeight > 2040 && table && content.contains(table) && table.rows.length > 1) {
+        const more = table.closest("section").cloneNode(true);
+        const tail = more.querySelector("tbody");
+        tail.replaceChildren();
+        while (page.scrollHeight > limit && table.rows.length > 1) tail.prepend(table.lastElementChild);
+        target.prepend(more);
+      }
+      pages.push(next);
+      page = next;
+    }
+  }
+  return pages;
 }
 
 function fitnessSheetScale(page) {
@@ -31730,6 +31765,11 @@ function closeMainMenuPopover() {
 }
 
 function renderAll() {
+  if (activeView === "fitness-log") return withFitnessRenderScope(renderCurrentView);
+  renderCurrentView();
+}
+
+function renderCurrentView() {
   window.DailyDesk?.check();
   renderGlobalEmployeeIdentity();
   renderMainMenuAuthButton();
@@ -32465,7 +32505,7 @@ document.getElementById("fitnessOpsSummaryButton")?.addEventListener("click", ()
   document.getElementById("fitnessOpsSummaryButton").setAttribute("aria-expanded", String(opened));
   if (opened) {
     panel.scrollTop = 0;
-    panel.scrollIntoView({ block: "nearest" });
+    panel.scrollIntoView({ block: "start" });
   }
 });
 document.getElementById("fitnessOpsCloseButton")?.addEventListener("click", () => {

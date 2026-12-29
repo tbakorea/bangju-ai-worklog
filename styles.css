@@ -1,3 +1,11 @@
+@media screen and (forced-colors: none) {
+  #view-fitness-log button:enabled:active,
+  button[data-overview-employee]:enabled:active {
+    transition: none;
+    box-shadow: inset 0 0 0 2px currentColor;
+  }
+}
+
 /* Customer care drafts stay readable on staff phones and tablets. */
 .customer-care-plan { grid-column: 1 / -1; min-width: 0; padding: 14px; border: 1px solid #b7cbbb; border-radius: 12px; background: #f3f7f3; color: #123b2d; }
 .customer-care-plan p { font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
@@ -16032,13 +16040,9 @@ body[data-layout-mode="phone"] .fitness-ops-summary-button {
 }
 
 body[data-layout-mode="phone"] .fitness-ops-section.is-open {
-  position: fixed;
-  left: clamp(6px, 2vw, 28px);
-  bottom: max(10px, env(safe-area-inset-bottom));
-  z-index: 95;
-  width: min(430px, calc(100vw - 16px));
-  max-height: 80dvh;
-  overflow: auto;
+  /* Expand in the diary flow, without a second scrolling viewport. */
+  position: relative;
+  min-width: 0;
   border: 1px solid var(--hardline);
   background: rgba(252, 252, 247, 0.99);
   box-shadow: 0 18px 46px rgba(17, 20, 17, 0.22);
@@ -32309,7 +32313,7 @@ body :is(#fitnessSmartNextAction,#worklogSmartNextAction):not([hidden]) {
 body #view-fitness-log .fitness-ops-section:not(.is-open) .fitness-ops-body,
 body #view-fitness-log .fitness-ops-section:not(.is-open) > h3 { display:none !important; }
 body[data-layout-mode="phone"] #view-fitness-log .fitness-ops-section.is-open {
-  box-sizing:border-box; width:min(430px,calc(100% - 16px)); min-width:0; margin:0; z-index:1100;
+  box-sizing:border-box; width:100%; min-width:0; margin:0;
 }
 body #view-fitness-log .fitness-ops-section.is-open > h3 { display:flex !important; justify-content:space-between; }
 body #view-fitness-log .fitness-ops-section.is-open #fitnessOpsCloseButton { display:inline-flex; }
@@ -32327,6 +32331,29 @@ body #view-fitness-log #fitnessOpsSummaryButton .ops-summary-metric { display:gr
 #opsFields .fitness-ops-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr)); gap:8px; padding:8px; }
 #opsFields .count-cell { min-width:0; background:white; border:1px solid #dce7df; border-radius:12px; padding:8px; }
 #opsFields .count-cell label { display:grid; gap:4px; border:none; padding:0; }
+#view-fitness-log .fitness-ops-section { scroll-margin-top: 84px; }
+#view-fitness-log .fitness-ops-section.is-open #fitnessOpsCloseButton { min-height:44px; min-width:56px; }
+#opsFields .count-cell label::after {
+  position:static; grid-row:2; color:#50655e; font-size:11px; line-height:1.4;
+}
+#opsFields .count-cell label[data-value-source="작성자 확정"]::after { color:#00624f; }
+#opsFields .ops-read-value, #opsFields .is-viewer .count-cell input { display:none; }
+#opsFields .fitness-ops-grid.is-viewer {
+  grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));
+  gap:0 20px; padding:0 8px; border-radius:12px; background:#fff;
+}
+#opsFields .is-viewer .count-cell {
+  padding:0; border:none; border-radius:0; border-bottom:1px solid #e2ebe6;
+}
+#opsFields .is-viewer .count-cell label {
+  grid-template-columns:minmax(0,1fr) auto auto; align-items:center;
+  min-height:44px; gap:8px; color:#213c34; font-size:14px; background:transparent;
+}
+#opsFields .is-viewer .count-cell label::after { grid-area:1 / 2; font-weight:600; }
+#opsFields .is-viewer .ops-read-value {
+  display:block; grid-area:1 / 3; min-width:4ch; text-align:right; font-size:16px;
+  font-variant-numeric:tabular-nums; color:#075445;
+}
 #opsFields .count-cell input { width:100%; min-height:40px; font-size:17px; }
 #opsFields .count-actions:not([hidden]) { display:flex; gap:4px; margin-top:4px; flex-wrap:wrap; }
 #opsFields .count-actions button { flex:1 0 auto; min-height:40px; padding:4px 7px; border-radius:9px; color:#164935; background:#e8f3ec; font-size:13px; }
