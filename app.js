@@ -23014,6 +23014,48 @@ function getLaborLeaveStatusLabel(status = "pending") {
   return { pending: "승인 대기", approved: "승인", rejected: "반려" }[status] || "승인 대기";
 }
 
+function canRequestSickDayFor(employee, viewer) {
+  return Boolean(viewer && authState.user?.id === viewer && authState.session?.user?.id === viewer
+    && authState.session.access_token && isRepresentativeProfile() && hasApprovalAuthority() && canAccessAllLabor()
+    && employee?.sourceProfileId && employee.sourceProfileId !== viewer && employee.worklogStatus === "active"
+    && !canSubmitLeaveRequestForEmployee(employee));
+}
+
+async function requestSickDay(employee, viewer, day, form) {
+  const target = employee.sourceProfileId;
+  const valid = () => form.isConnected && canRequestSickDayFor(employee, viewer)
+    && getOwnLaborEmployee().sourceProfileId === target && form.elements.day.value === day;
+  if (!valid() || !isWorklogParticipationDateKey(day) || day > todayKey) return "직원과 병가 날짜를 다시 확인해주세요.";
+  const { data, error } = await supabaseClient.auth.getUser();
+  if (error || data?.user?.id !== viewer || !controlTowerEmails.has(normalizeEmailValue(data.user.email)) || !valid())
+    return "대표 계정으로 다시 로그인해주세요.";
+  const profile = await supabaseClient.from("profiles").select("id,name")
+    .eq("id", target).eq("approval_status", "approved").eq("worklog_status", "active").maybeSingle();
+  if (profile.error || profile.data?.id !== target || profile.data.name !== employee.name || !valid())
+    return "재직 정보가 변경되었습니다. 직원 명단을 다시 확인해주세요.";
+  const employeeId = getEmployeeWorklogId(employee);
+  const aliases = new Set([target, employeeId, employee.id, ...getLeaveEmployeeAliases(employeeId)]);
+  const existing = await supabaseClient.from("labor_leave_requests").select("id,user_id,employee_id")
+    .lte("start_date", day).gte("end_date", day).neq("status", "rejected");
+  if (existing.error || !Array.isArray(existing.data) || !valid()) return "기존 신청을 확인하지 못했습니다.";
+  if (existing.data.some(row => row.user_id === target || aliases.has(row.employee_id)))
+    return "이미 대기 중이거나 승인된 휴가가 있습니다.";
+  const count = await supabaseClient.from("labor_leave_requests").select("id", {count:"exact", head:true})
+    .eq("user_id", target).eq("status", "rejected").lte("start_date", day).gte("end_date", day);
+  if (count.error || !Number.isInteger(count.count) || !valid()) return "신청 이력을 확인하지 못했습니다.";
+  const request = normalizeLaborLeaveRequest({
+    id: "quick-" + target + "-" + day + "-" + count.count,
+    userId: target, employeeId, employeeName: employee.name, leaveType: "sick",
+    startDate: day, endDate: day, reason: "대표 대리 접수", status: "pending",
+  });
+  const saved = await saveRemoteLeaveRequest(request);
+  if (!saved || !valid()) return "저장 여부를 확인할 수 없습니다. 휴가 내역을 다시 확인해주세요.";
+  state.laborLeaveRequests.unshift(request);
+  renderAttendance();
+  showAppToast("병가 1일을 접수했습니다. 승인 대기 내역을 확인해주세요.");
+  return "";
+}
+
 function renderLaborLeaveWorkspace(employee = getOwnLaborEmployee()) {
   const employeeId = getEmployeeWorklogId(employee) || employee.id || "";
   const canSubmit = canSubmitLeaveRequestForEmployee(employee);
@@ -23027,6 +23069,12 @@ function renderLaborLeaveWorkspace(employee = getOwnLaborEmployee()) {
         <div><span>Leave & Time Off</span><h3>휴가·연월차</h3><p>승인된 휴가는 업무일지 시간표, 출결 경고, 월별 노무 원장에 자동 반영됩니다.</p></div>
         <strong>${escapeHtml(`${requests.filter((request) => request.status === "pending").length}건 대기`)}</strong>
       </header>
+      ${canRequestSickDayFor(employee, authState.user?.id) ? `
+        <form class="labor-leave-form" id="proxySickDay">
+          <label>${escapeHtml(employee.name)} · 병가 1일<input name="day" type="date" required max="${escapeAttr(todayKey)}" /></label>
+          <button type="submit">병가 대리 접수</button>
+          <span class="is-wide" role="status">승인 후 해당 날짜만 반영됩니다. 재직 상태는 유지됩니다.</span>
+        </form>` : ""}
       ${canSubmit ? `
         <form class="labor-leave-form" id="laborLeaveRequestForm">
           <label>종류<select name="leaveType">${laborLeaveTypes.map(([key, label]) => `<option value="${escapeAttr(key)}">${escapeHtml(label)}</option>`).join("")}</select></label>
@@ -23062,6 +23110,23 @@ function renderLaborLeaveWorkspace(employee = getOwnLaborEmployee()) {
 }
 
 function setupLaborLeaveWorkspaceEvents(employee = getOwnLaborEmployee()) {
+  const proxy = document.getElementById("proxySickDay");
+  const viewer = authState.user?.id;
+  proxy?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const button = proxy.querySelector("button");
+    if (button.disabled) return;
+    button.disabled = true;
+    proxy.elements.day.disabled = true;
+    try {
+      proxy.querySelector('[role="status"]').textContent = await requestSickDay(employee, viewer, proxy.elements.day.value, proxy);
+    } catch {
+      proxy.querySelector('[role="status"]').textContent = "연결과 휴가 내역을 다시 확인해주세요.";
+    } finally {
+      button.disabled = false;
+      proxy.elements.day.disabled = false;
+    }
+  });
   const form = document.getElementById("laborLeaveRequestForm");
   form?.addEventListener("submit", async (event) => {
     event.preventDefault();

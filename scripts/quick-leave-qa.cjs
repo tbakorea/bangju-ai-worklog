@@ -350,6 +350,58 @@ async function run(engine, width) {
       await p.evaluate(() => window.checked.patch.reviewed_by),
       "qa",
     );
+    assert.equal(await p.locator("#proxySickDay").count(), 0);
+    await p.evaluate(() => {
+      controlTowerEmails.add(authState.user.email);
+      authState.approvalRows = [{
+        id: "peer", name: "가상 동료", email: "other@example.invalid", org: "(주)방주",
+        workplace: "본사", approval_status: "approved", worklog_status: "active", role: "대리",
+      }];
+      state.selectedEmployeeId = "profile-peer";
+      state.laborLeaveRequests = [];
+      window.writes = [];
+      supabaseClient.auth.getUser = async () => ({data:{user:authState.user}});
+      const from = supabaseClient.from;
+      supabaseClient.from = table => {
+        if (table === "profiles" || table === "labor_leave_requests") {
+          const q = {
+            select(_, opts){this.head = opts?.head;return this;},
+            eq(){return this;},lte(){return this;},gte(){return this;},neq(){return this;},
+            async maybeSingle(){return {data:authState.approvalRows[0]};},
+            then(resolve){resolve(this.head ? {count:0} : {data:window.writes});},
+            async insert(row){window.writes.push(row);return {error:null};},
+            update(patch){return from(table).update(patch);}
+          };
+          return q;
+        }
+        return from(table);
+      };
+      renderAttendance();
+    });
+    const day = p.locator("#proxySickDay input");
+    await day.fill("2026-12-21");
+    const proxyButton = p.locator("#proxySickDay button");
+    await proxyButton.click();
+    await p.waitForFunction(() => window.writes.length === 1);
+    const [entry] = await p.evaluate(() => window.writes);
+    assert.equal(entry.user_id, "peer");
+    assert.equal(entry.status, "pending");
+    assert.equal(entry.leave_type, "sick");
+    assert.equal(entry.start_date, "2026-12-21");
+    assert.equal(entry.end_date, entry.start_date);
+    await day.fill(entry.start_date);
+    await proxyButton.click();
+    await p.locator("#proxySickDay").getByText(/이미 대기/).waitFor();
+    await p.locator('[data-leave-decision="approved"]').first().click();
+    await p.waitForFunction(() => state.laborLeaveRequests[0]?.status === "approved");
+    assert.deepEqual(await p.evaluate(() => [20,21,22].map(n =>
+      applyApprovedLeaveToWorkHours("16:00-24:00", "profile-peer", "2026-12-" + n))),
+      ["16:00-24:00", "휴무", "16:00-24:00"]);
+    await day.fill("2026-12-20");
+    await p.evaluate(() => controlTowerEmails.delete(authState.user.email));
+    await proxyButton.click();
+    await p.locator("#proxySickDay").getByText(/직원과 병가 날짜를 다시 확인/).waitFor();
+    assert.equal(await p.evaluate(() => window.writes.length), 1);
     assert.deepEqual(errors, []);
     console.log(engine.name(), width, "passed");
   } finally {
