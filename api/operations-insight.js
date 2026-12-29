@@ -130,6 +130,9 @@ module.exports = async function handler(request, response) {
     response.status(204).end();
     return;
   }
+  if (request.method === "POST" && request.query?.worklog === "correct") {
+    return require("./_lib/representative-edit.cjs")(request, response, SUPABASE_URL);
+  }
   if (request.method === "POST" && request.query?.report === "worklog") {
     return require("./_lib/work-reports.cjs").reports(request,response);
   }

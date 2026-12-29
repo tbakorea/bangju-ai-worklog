@@ -20,7 +20,9 @@ const assert = require('node:assert/strict');
         window.fetch = async () => { calls++; if (response instanceof Error) throw response; return { ok: true, json: async () => response }; };
         const captured = [];
         const originalFrom = supabaseClient.from;
-        supabaseClient.from = () => ({ upsert: async row => { captured.push(JSON.parse(JSON.stringify(row))); return { error: null }; } });
+        const capture = async row => { captured.push(JSON.parse(JSON.stringify(row))); return { error: null }; };
+        supabaseClient.from = () => ({ upsert:capture, insert:capture, update(){return this;}, eq(){return this;},
+          is(){return this;}, select(){return this;}, async maybeSingle(){return {data:null};} });
         const fetching = requestWeatherForSite(site, getSiteWeatherAddress(site), todayKey, { silent: true, scope: '' });
         state.selectedDateKey = '2026-01-01';
         const record = await fetching;

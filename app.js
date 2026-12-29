@@ -2297,7 +2297,7 @@ function getRemoteOutboxEntryKey(dateKey = getActiveDateKey(), organization = st
   return `${String(organization || "(주)방주")}::${String(dateKey || getActiveDateKey())}`;
 }
 
-function queueRemoteSnapshotForRetry(dateKey = getActiveDateKey(), snapshot = buildRemoteSnapshot(dateKey)) {
+function queueRemoteSnapshotForRetry(dateKey = getActiveDateKey(), snapshot = buildRemoteSnapshot(dateKey), conflict = false) {
   const organization = snapshot?.profile?.org || state?.profile?.org || "(주)방주";
   const key = getRemoteOutboxEntryKey(dateKey, organization);
   if (!authState.user?.id || snapshot?.profile?.authUserId !== authState.user.id) return;
@@ -2305,7 +2305,7 @@ function queueRemoteSnapshotForRetry(dateKey = getActiveDateKey(), snapshot = bu
   outbox[key] = {
     dateKey,
     organization,
-    snapshot,
+    snapshot, conflict,
     savedAt: new Date().toISOString(),
   };
   writeRemoteSaveOutbox(outbox);
@@ -13278,13 +13278,26 @@ async function upsertRemoteWorklogSnapshot({ dateKey, organization, snapshot }) 
   if (!snapshot?.profile?.authUserId || snapshot.profile.authUserId !== authState.user.id)
     return { ok:false, error:new Error("계정 전환 중입니다.") };
   const savedAt = new Date().toISOString();
-  const { error } = await supabaseClient.from("worklog_states").upsert({
-    user_id: authState.user.id,
-    log_date: dateKey,
+  const row = {
+    user_id: authState.user.id, log_date: dateKey,
     organization: organization || snapshot?.profile?.org || state.profile?.org || "(주)방주",
-    state: snapshot,
-    updated_at: savedAt,
-  }, { onConflict: "user_id,organization,log_date" });
+    state: snapshot, updated_at: savedAt,
+  };
+  // Match the last representative edit in the same atomic UPDATE. A stale
+  // offline snapshot cannot recreate an existing row through INSERT.
+  if (!isRepresentativeProfile()) {
+    const revision = snapshot.ownerWorklog?.representativeRevision;
+    let update = supabaseClient.from("worklog_states").update({state:snapshot,updated_at:savedAt})
+      .eq("user_id",row.user_id).eq("organization",row.organization).eq("log_date",dateKey);
+    const column = "state->ownerWorklog->>representativeRevision";
+    update = revision ? update.eq(column,revision) : update.is(column,null);
+    const result = await update.select("id").maybeSingle();
+    if (result.error || result.data?.id) return {ok:!result.error,error:result.error,savedAt};
+    if (authState.user?.id !== row.user_id || revision) return {ok:false,conflict:true};
+    const {error} = await supabaseClient.from("worklog_states").insert(row);
+    return {ok:!error,error,conflict:error?.code === "23505",savedAt};
+  }
+  const { error } = await supabaseClient.from("worklog_states").upsert(row, { onConflict: "user_id,organization,log_date" });
   return { ok: !error, error, savedAt };
 }
 
@@ -13304,12 +13317,22 @@ async function flushOfflineRemoteSaveQueue() {
   refreshWorklogSaveStatus();
   try {
     for (const entry of entries) {
+      if (entry.conflict) continue;
       // 오래된 오프라인 큐가 이미 다른 기기에서 수정된 대표 업무일지를 다시
       // 덮어쓰지 않도록, 전송 직전에 원격의 더 최신 CEO 원장을 보존합니다.
       const protectedEntry = await protectRepresentativeOutboxSnapshot(entry);
       if (authState.user?.id !== viewer) return false;
       const result = await upsertRemoteWorklogSnapshot(protectedEntry);
       if (authState.user?.id !== viewer) return false;
+      if (result.conflict) {
+        const latest = readRemoteSaveOutbox();
+        if (latest[entry.id]?.savedAt === entry.savedAt) {
+          latest[entry.id].conflict = true;
+          writeRemoteSaveOutbox(latest);
+        }
+        renderAuthStatus("정정된 원본과 충돌해 이전 입력은 기기에 보관했습니다.");
+        continue;
+      }
       if (deniedWorklogSave(result.error)) {
         blockWorklogSession(archiveAccessNotice);
         return false;
@@ -13369,8 +13392,9 @@ async function saveRemoteSnapshot(dateKey = getActiveDateKey()) {
       if (viewer !== authState.user?.id) return false;
       if (!result.ok) {
         authState.remoteSnapshotQueued.delete(key);
-        queueRemoteSnapshotForRetry(key, snapshot);
+        queueRemoteSnapshotForRetry(key, snapshot, result.conflict);
         if (deniedWorklogSave(result.error)) blockWorklogSession(archiveAccessNotice);
+        else if (result.conflict) renderAuthStatus("원본이 정정되었습니다. 입력 내용을 복사한 뒤 새로고침해 확인해주세요.");
         else renderAuthStatus("서버 저장 대기 중입니다. 연결과 계정 권한을 확인해주세요.");
         return false;
       }
@@ -14402,7 +14426,10 @@ function mergeOwnRemoteEmployeeLogs(remoteEmployeeLogs = {}) {
         && ((localUpdatedAt && localUpdatedAt >= remoteUpdatedAt)
           || (!remoteUpdatedAt && hasSubmittableWorklogContent(localLog) && !hasSubmittableWorklogContent(remoteLog)))
       );
-      if (keepLocal) return;
+      const latestCorrection = remoteLog?.representativeRevision
+        && remoteLog.representativeRevision !== localLog?.representativeRevision
+        && (remoteLog.representativeEdits?.at(-1)?.at || "") > (localLog?.representativeEdits?.at(-1)?.at || "");
+      if (keepLocal && !latestCorrection) return;
       state.employeeLogs[dateKey][targetEmployeeId] = {
         ...cloneWorklogLogForAudit(remoteLog),
         employeeId: targetEmployeeId,
@@ -18623,7 +18650,10 @@ function renderWorklogEditLockBanner(scope = "worklog") {
   banner.hidden = false;
   banner.classList.toggle("is-locked", lock.locked);
   banner.classList.toggle("is-approved", showGrant);
-  const employee = getEmployeeOptions().find((item) => item.id === employeeId) || getProfileEmployee();
+  const employee = findEmployeeRecordById(employeeId) || getProfileEmployee();
+  const date = getActiveDateKey();
+  const correct = isRepresentativeProfile() && authState.user?.id && employee?.sourceProfileId
+    && employee.sourceProfileId !== authState.user.id && date <= todayKey && window.openRepresentativeEdit;
   const action = showPendingApproval
     ? `<button type="button" data-correction-approve="${escapeAttr(pending.id)}">정정 승인</button>`
     : showOwnRequest
@@ -18633,11 +18663,13 @@ function renderWorklogEditLockBanner(scope = "worklog") {
         : "";
   banner.innerHTML = `
     <div>
-      <strong>${escapeHtml(lock.label)}</strong>
-      <span>${escapeHtml(formatShortDate(getActiveDateKey()))} · ${escapeHtml(getEmployeeAdminLabel(employee))} · ${escapeHtml(lock.detail)}</span>
+      <strong>${escapeHtml(correct ? "대표 열람" : lock.label)}</strong>
+      <span>${escapeHtml(formatShortDate(getActiveDateKey()))} · ${escapeHtml(getEmployeeAdminLabel(employee))} · ${escapeHtml(correct ? "원본 확인 후 정정 가능" : lock.detail)}</span>
     </div>
     ${action}
+    ${correct ? '<button type="button" data-rep-edit>대표 정정</button>' : ""}
   `;
+  banner.querySelector("[data-rep-edit]")?.addEventListener("click", () => window.openRepresentativeEdit(employee,viewName,employeeId,date));
   banner.querySelector("[data-correction-request]")?.addEventListener("click", () => requestWorklogCorrection(viewName));
   banner.querySelector("[data-correction-approve]")?.addEventListener("click", (event) => {
     approveWorklogCorrection(event.currentTarget.dataset.correctionApprove || "");

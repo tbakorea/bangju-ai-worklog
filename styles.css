@@ -10512,6 +10512,17 @@ textarea:focus-visible {
   background: rgba(252, 252, 247, 0.72);
 }
 
+#repEdit { width:min(520px,94vw); max-height:88dvh; box-sizing:border-box; padding:20px; border:1px solid #cadaD3; border-radius:20px; color:#163c33; background:#fbfcfa; }
+#repEdit::backdrop { background:#0c211c75; }
+#repEdit header { display:flex; align-items:center; justify-content:space-between; }
+#repEdit h2 { margin:0; font-size:21px; }
+#repEdit button { min-height:44px; padding:10px 15px; border:0; border-radius:12px; color:white; background:#00644e; }
+#repEdit label, #repEdit small { display:block; margin-top:14px; }
+#repEdit textarea, #repEdit select { display:block; width:100%; margin-top:6px; padding:11px; font:inherit; font-size:16px; border-radius:10px; border:1px solid #70958a; box-sizing:border-box; }
+#repEdit pre, #repEdit small, #repEdit [role=status] { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; line-height:1.55; }
+#repEdit pre { max-height:22vh; overflow:auto; background:#edf4f1; padding:10px; border-radius:10px; }
+#repEdit form button { width:100%; }
+
 .worklog-edit-lock-banner {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

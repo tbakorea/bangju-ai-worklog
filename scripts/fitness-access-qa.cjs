@@ -102,7 +102,7 @@ async function run(engine, width, trainer = false) {
               {
                 get(_, k) {
                   if (k === "then") return (resolve) => resolve({ data: [] });
-                  if (k === "upsert" && table === "worklog_states")
+                  if (["insert","upsert"].includes(k) && table === "worklog_states")
                     return async (row) => {
                       window.calls.push({
                         id: row.user_id,
