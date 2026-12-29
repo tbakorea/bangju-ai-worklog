@@ -2088,10 +2088,32 @@ function setWorklogSaveStatus(status = "saved") {
     : node.textContent;
 }
 
+// Old versions keyed the shared device queue only by organization and date.
+// Keep legacy entries intact unless the embedded account identifies the owner.
+function worklogQueueKey() {
+  return remoteSaveOutboxStorageKey + ":" + authState.user.id;
+}
+
 function readRemoteSaveOutbox() {
+  const viewer = authState.user?.id;
+  if (!viewer) return {};
   try {
-    const parsed = JSON.parse(localStorage.getItem(remoteSaveOutboxStorageKey) || "{}");
-    return parsed && typeof parsed === "object" ? parsed : {};
+    const current = JSON.parse(localStorage.getItem(worklogQueueKey()) || "{}");
+    const owned = entry => entry?.snapshot?.profile?.authUserId === viewer;
+    const outbox = Object.fromEntries(Object.entries(current).filter(([, entry]) => owned(entry)));
+    try {
+      const legacy = JSON.parse(localStorage.getItem(remoteSaveOutboxStorageKey) || "{}");
+      const entries = Object.entries(legacy).filter(([, entry]) => owned(entry));
+      if (entries.length) {
+        for (const [key, entry] of entries) {
+          if (!outbox[key] || entry.savedAt > outbox[key].savedAt) outbox[key] = entry;
+          delete legacy[key];
+        }
+        localStorage.setItem(worklogQueueKey(), JSON.stringify(outbox));
+        localStorage.setItem(remoteSaveOutboxStorageKey, JSON.stringify(legacy));
+      }
+    } catch { /* A corrupt legacy queue must not disable current saves. */ }
+    return outbox;
   } catch {
     return {};
   }
@@ -2251,12 +2273,13 @@ function clearAcknowledgedInputDraft(snapshot = {}, dateKey = getActiveDateKey()
 }
 
 function writeRemoteSaveOutbox(outbox = {}) {
+  if (!authState.user?.id) return;
   const entries = Object.entries(outbox || {})
     .filter(([, value]) => value && typeof value === "object" && value.dateKey && value.snapshot)
     .sort(([, left], [, right]) => String(right.savedAt || "").localeCompare(String(left.savedAt || "")))
     .slice(0, 14);
   try {
-    localStorage.setItem(remoteSaveOutboxStorageKey, JSON.stringify(Object.fromEntries(entries)));
+    localStorage.setItem(worklogQueueKey(), JSON.stringify(Object.fromEntries(entries)));
   } catch {
     // The local worklog is already persisted separately. A full browser quota
     // must not interrupt an employee's current input flow.
@@ -2270,6 +2293,7 @@ function getRemoteOutboxEntryKey(dateKey = getActiveDateKey(), organization = st
 function queueRemoteSnapshotForRetry(dateKey = getActiveDateKey(), snapshot = buildRemoteSnapshot(dateKey)) {
   const organization = snapshot?.profile?.org || state?.profile?.org || "(주)방주";
   const key = getRemoteOutboxEntryKey(dateKey, organization);
+  if (!authState.user?.id || snapshot?.profile?.authUserId !== authState.user.id) return;
   const outbox = readRemoteSaveOutbox();
   outbox[key] = {
     dateKey,
@@ -2948,6 +2972,10 @@ function getProfileEmployee() {
     workHours: profile.workHours || defaultProfile.workHours,
     weeklyWorkHours: getEffectiveWeeklyWorkHours(profile),
     mappedEmployeeId: getProfileMappedEmployeeId(profile),
+    worklogStatus: profile.worklogStatus || "active",
+    worklogParticipationMode: profile.worklogParticipationMode || "auto",
+    worklogExcludedFrom: profile.worklogExcludedFrom || "",
+    worklogExcludedUntil: profile.worklogExcludedUntil || "",
     assignedMission: profile.assignedMission || "",
     assignedMissionVisible: profile.assignedMissionVisible !== false,
     assignedMissionUpdatedAt: profile.assignedMissionUpdatedAt || "",
@@ -3728,9 +3756,16 @@ function getFitnessEmployees() {
   const merged = new Map();
   // Staff master exclusions must also suppress static roster slots and old log identities.
   const directory = getStaffDirectoryEmployees({ includeArchived: true });
+  // The same roster slot can be assigned to a different account after departure.
+  const exclusionKey = employee => {
+    const email = normalizeEmailValue(employee.email || "");
+    const slot = getFitnessRosterSlotId(employee);
+    return slot === "fitness-trainer-1" && email ? "trainer:" + email
+      : getFitnessEmployeeRosterMergeKey(employee, email, slot);
+  };
   const excludedRosterKeys = new Set(directory
     .filter((employee) => !isEmployeeWorklogParticipantOnDate(employee, getActiveDateKey()))
-    .map((employee) => getFitnessEmployeeRosterMergeKey(employee, normalizeEmailValue(employee.email || ""), getFitnessRosterSlotId(employee))));
+    .map(exclusionKey));
   const add = (employee, priority = 0) => {
     if (!isVisibleFitnessRosterEmployee(employee)) return;
     const normalized = normalizeFitnessEmployeeForWorklog(employee);
@@ -3739,7 +3774,7 @@ function getFitnessEmployees() {
     if (isRetiredFitnessManagerIdentity(normalized)) return;
     const rosterSlot = getFitnessRosterSlotId(normalized);
     const key = getFitnessEmployeeRosterMergeKey(normalized, emailKey, rosterSlot);
-    if (excludedRosterKeys.has(key)) return;
+    if (excludedRosterKeys.has(exclusionKey(normalized))) return;
     const current = merged.get(key);
     if (!current || current.priority <= priority) merged.set(key, { employee: normalized, priority });
   };
@@ -4020,7 +4055,8 @@ function normalizeFitnessEmployeeForWorklog(employee = {}) {
       workHours: employee.workHours || defaultProfile.workHours,
     };
   }
-  const base = employees.find((item) => item.id === canonicalId) || {};
+  const seed = employees.find((item) => item.id === canonicalId) || {};
+  const base = isDepartedFitnessStaffIdentity(seed) && !isDepartedFitnessStaffIdentity(employee) ? {} : seed;
   const sourceId = String(employee.id || "").trim();
   const email = normalizeEmailValue(employee.email || "");
   const shouldKeepSourceId = Boolean(
@@ -12460,7 +12496,7 @@ function isKnownLoggedInProfile() {
 }
 
 function isExplicitlySignedOut() {
-  return localStorage.getItem(localAuthSignedOutKey) === "1" && !authState.user;
+  return (authState.profileCheckPending || localStorage.getItem(localAuthSignedOutKey) === "1") && !authState.user;
 }
 
 function setMainMenuButtonCopy(button, title, subtitle = "") {
@@ -12877,6 +12913,7 @@ async function signUpWithSupabase(options = {}) {
       renderProfileForm();
       if (data.session) {
         await applySession(data.session);
+        if (authState.user?.id !== data.session.user?.id) return;
         setOwnApprovalPending();
         await saveRemoteProfile();
         renderAuthStatus("직원등록 신청이 접수되었습니다. 대표 또는 권한자의 승인 후 사용할 수 있습니다.");
@@ -12974,6 +13011,7 @@ async function applySession(session) {
     authState.coachingFollowupOverviewLoading = false;
   }
   if (authState.user?.id !== session?.user?.id) clearFitnessReportCaches();
+  authState.profileCheckPending = false;
   authState.session = session;
   authState.user = session?.user || null;
   if (!authState.user) {
@@ -12991,7 +13029,12 @@ async function applySession(session) {
   if (!isSameAuthProfile(authState.user) || hasUnsafeRepresentativeResidue(authState.user)) resetProfileForAuthUser(authState.user);
   state.profile.authUserId = authState.user.id || state.profile.authUserId || "";
   state.profile.email = authState.user.email || state.profile.email || "";
-  await loadRemoteProfile();
+  const profileIssue = await loadRemoteProfile().catch(() => "계정 확인이 지연되고 있습니다. 연결을 확인한 뒤 다시 로그인해주세요.");
+  if (authState.user?.id !== nextUserId) return;
+  if (profileIssue) {
+    blockWorklogSession(profileIssue);
+    return;
+  }
   enforceAuthProfileBoundary();
   if (hasApprovalAuthority()) {
     state.profile.approvalStatus = "approved";
@@ -13025,6 +13068,7 @@ async function applySession(session) {
   else welcome();
   renderAuthStatus("업무기록을 최신 상태로 불러오는 중입니다.");
   await loadRemoteWorklogForActiveDate();
+  if (authState.user?.id !== nextUserId) return;
   // 서버 원장을 먼저 병합한 뒤, 같은 로그인 계정·직원·날짜에만 속하는
   // 최신 임시 입력을 복구합니다. 공용 기기에서 다른 직원 초안이 보이는
   // 문제를 막으면서, 새로고침 직전의 입력은 다음 동기화에 포함합니다.
@@ -13035,7 +13079,9 @@ async function applySession(session) {
     showAppToast("작성 중이던 업무기록을 안전하게 복구했습니다");
   }
   await saveRemoteProfile();
+  if (authState.user?.id !== nextUserId) return;
   await flushOfflineRemoteSaveQueue();
+  if (authState.user?.id !== nextUserId) return;
   scheduleRemoteSave(0);
   startApprovalNotificationPolling();
   startVisibleWorklogPolling();
@@ -13177,9 +13223,15 @@ async function protectRepresentativeOutboxSnapshot(entry = {}) {
   return { ...entry, snapshot };
 }
 
+function getSnapshotProfile() {
+  const snapshotProfile = { ...applyProfilePlacementOverride(state.profile || {}) };
+  if (!snapshotProfile.authUserId && isSameAuthProfile(authState.user, snapshotProfile)) snapshotProfile.authUserId = authState.user.id;
+  return snapshotProfile;
+}
+
 function buildRemoteSnapshot(dateKey = getActiveDateKey()) {
   const key = dateKey || getActiveDateKey();
-  const snapshotProfile = applyProfilePlacementOverride(state.profile || {});
+  const snapshotProfile = getSnapshotProfile();
   const hasPersonalWorklog = !isRepresentativeProfile();
   const ownerEmployeeId = hasPersonalWorklog ? getProfileMappedEmployeeId(snapshotProfile) || "profile-user" : "";
   const ownerWorklog = hasPersonalWorklog
@@ -13227,6 +13279,8 @@ function buildRemoteSnapshot(dateKey = getActiveDateKey()) {
 
 async function upsertRemoteWorklogSnapshot({ dateKey, organization, snapshot }) {
   if (!supabaseClient || !authState.user) return { ok: false, error: new Error("로그인 후 동기화할 수 있습니다.") };
+  if (!snapshot?.profile?.authUserId || snapshot.profile.authUserId !== authState.user.id)
+    return { ok:false, error:new Error("계정 전환 중입니다.") };
   const savedAt = new Date().toISOString();
   const { error } = await supabaseClient.from("worklog_states").upsert({
     user_id: authState.user.id,
@@ -13238,7 +13292,12 @@ async function upsertRemoteWorklogSnapshot({ dateKey, organization, snapshot }) 
   return { ok: !error, error, savedAt };
 }
 
+function deniedWorklogSave(error) {
+  return /worklogs?_archive_read_guard/i.test(error?.message || "");
+}
+
 async function flushOfflineRemoteSaveQueue() {
+  const viewer = authState.user?.id;
   if (!supabaseClient || !authState.user || navigator.onLine === false) return false;
   const outbox = readRemoteSaveOutbox();
   const entries = Object.entries(outbox)
@@ -13252,23 +13311,31 @@ async function flushOfflineRemoteSaveQueue() {
       // 오래된 오프라인 큐가 이미 다른 기기에서 수정된 대표 업무일지를 다시
       // 덮어쓰지 않도록, 전송 직전에 원격의 더 최신 CEO 원장을 보존합니다.
       const protectedEntry = await protectRepresentativeOutboxSnapshot(entry);
+      if (authState.user?.id !== viewer) return false;
       const result = await upsertRemoteWorklogSnapshot(protectedEntry);
+      if (authState.user?.id !== viewer) return false;
+      if (deniedWorklogSave(result.error)) {
+        blockWorklogSession(archiveAccessNotice);
+        return false;
+      }
       if (!result.ok) {
         refreshWorklogSaveStatus();
         return false;
       }
       markRemoteSaveAcknowledged(protectedEntry.dateKey, result.savedAt);
       clearAcknowledgedInputDraft(protectedEntry.snapshot, protectedEntry.dateKey);
-      delete outbox[entry.id];
-      writeRemoteSaveOutbox(outbox);
+      const latest = readRemoteSaveOutbox();
+      if (latest[entry.id]?.savedAt === entry.savedAt) {
+        delete latest[entry.id];
+        writeRemoteSaveOutbox(latest);
+      }
     }
     refreshWorklogSaveStatus();
     return true;
   } catch {
     // A network exception is handled exactly like a failed response: keep the
     // newest local snapshot intact and retry only after the connection returns.
-    if (Object.keys(outbox).length) {
-      writeRemoteSaveOutbox(outbox);
+    if (viewer === authState.user?.id && Object.keys(outbox).length) {
       refreshWorklogSaveStatus();
     }
     return false;
@@ -13276,6 +13343,7 @@ async function flushOfflineRemoteSaveQueue() {
 }
 
 async function saveRemoteSnapshot(dateKey = getActiveDateKey()) {
+  const viewer = authState.user?.id;
   if (!supabaseClient || !authState.user) return;
   const key = dateKey || getActiveDateKey();
   if (navigator.onLine === false) {
@@ -13296,12 +13364,18 @@ async function saveRemoteSnapshot(dateKey = getActiveDateKey()) {
       authState.remoteSnapshotQueued.delete(key);
       const snapshot = buildRemoteSnapshot(key);
       const organization = snapshot.profile?.org || state.profile?.org || "(주)방주";
+      if (snapshot.profile?.authUserId !== viewer) {
+        showAppToast("계정 확인이 필요합니다. 서버에 전송하지 않았습니다.");
+        return false;
+      }
       setWorklogSaveStatus("saving");
       const result = await upsertRemoteWorklogSnapshot({ dateKey: key, organization, snapshot });
+      if (viewer !== authState.user?.id) return false;
       if (!result.ok) {
         authState.remoteSnapshotQueued.delete(key);
         queueRemoteSnapshotForRetry(key, snapshot);
-        renderAuthStatus(`원격 저장 대기: ${result.error?.message || "네트워크 연결을 확인하세요."}`);
+        if (deniedWorklogSave(result.error)) blockWorklogSession(archiveAccessNotice);
+        else renderAuthStatus("서버 저장 대기 중입니다. 연결과 계정 권한을 확인해주세요.");
         return false;
       }
       removeRemoteSnapshotFromOutbox(key, organization);
@@ -13316,7 +13390,7 @@ async function saveRemoteSnapshot(dateKey = getActiveDateKey()) {
   try {
     return await task;
   } finally {
-    authState.remoteSnapshotInFlight.delete(key);
+    if (authState.remoteSnapshotInFlight.get(key) === task) authState.remoteSnapshotInFlight.delete(key);
     // The request was still marked in-flight while its success/failure status
     // was rendered above. Refresh after removing that marker so the active
     // worklog immediately shows the final server-acknowledged or queued state.
@@ -15063,16 +15137,36 @@ async function saveRemoteProfile(options = {}) {
   }
 }
 
+const archiveAccessNotice = "업무일지 저장 권한이 제한되었습니다. 관리자에게 재직 상태와 업무일지 참여 설정을 확인한 뒤 다시 로그인해주세요.";
+function blockWorklogSession(message) {
+  const temporary = message !== archiveAccessNotice;
+  if (!temporary) localStorage.setItem(localAuthSignedOutKey, "1");
+  authState.profileCheckPending = temporary;
+  clearAuthRuntimeState();
+  switchView("auth");
+  clearAuthFormCredentials();
+  renderAuthStatus(message);
+}
+
 async function loadRemoteProfile() {
   if (!supabaseClient || !authState.user) return;
   const sameUser = isSameAuthProfile(authState.user);
   const localProfile = sameUser ? { ...(state.profile || {}) } : {};
-  const { data, error } = await supabaseClient.from("profiles").select("*").eq("id", authState.user.id).maybeSingle();
-  if (error) {
-    renderAuthStatus(`프로필 불러오기 대기: ${error.message}`);
+  const viewer = authState.user.id;
+  const { data, error } = await supabaseClient.from("profiles").select("*").eq("id", viewer).maybeSingle();
+  if (authState.user?.id !== viewer) return;
+  if (error) return "계정 정보를 확인하지 못했습니다. 연결을 확인하고 다시 로그인해주세요.";
+  if (!data) {
+    // A hidden archived profile and a new account both produce zero rows.
+    const check = await Promise.resolve(supabaseClient.rpc("can_read_staff_history", { target_user: viewer })).catch(() => null);
+    if (authState.user?.id !== viewer) return;
+    if (check?.error || typeof check?.data !== "boolean") return "계정 확인 대기 중입니다. 연결을 확인한 뒤 다시 시도해주세요.";
+    if (!check.data) return archiveAccessNotice;
+    resetProfileForAuthUser(authState.user);
     return;
   }
-  if (!data) return;
+  if (data.worklog_status === "resigned" && (!data.worklog_excluded_from ||
+    data.worklog_excluded_from <= new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10))) return archiveAccessNotice;
   const email = String(authState.user.email || data.email || "").trim().toLowerCase();
   const localOnly = sameUser
     ? {
@@ -17809,27 +17903,31 @@ function getFitnessCoachingMessages(context = {}) {
   const employee = context.employee || page?.employee || employees.find((item) => item.id === state.fitnessWritableEmployeeId) || getSelectedEmployee();
   const tasks = getWorklogTaskRefs(log).map((ref) => ref.task).filter(isActiveTask);
   const pending = tasks.filter((task) => !task.done && !["완료", "취소"].includes(task.status));
-  const nextEntry = context.log
-    ? (log.schedule || []).find((entry) => getScheduleEntryText(entry)) || null
-    : getNextScheduleEntry(log);
-  const ptTotal = ["ptRegular", "ptFree", "ptOther"].reduce((sum, key) => sum + numberValue(ops[key]), 0);
-  const salesAction = ["customerNew", "customerRenewal", "consultation", "outbound", "outsideSales"].reduce((sum, key) => sum + numberValue(ops[key]), 0);
-  const visits = numberValue(dagym.visits);
-  const expiring = numberValue(dagym.expiring);
-  const nightlyAnalysis = getDagymDailyAnalysis(dateKey);
-  const snsReview = buildFitnessSnsReview(log);
-  const messages = [
-    ["오늘 환영", getPersonalizedWelcomeMessage(employee, log)],
-    ...(nightlyAnalysis?.coaching?.headline ? [
-      ["전일 경영신호", nightlyAnalysis.coaching.headline],
-      ["오늘 실행방향", nightlyAnalysis.coaching.todayAction],
-    ] : []),
-    ["우선업무", pending.length ? `${getEmployeeOwnLabel(employee)}님은 미완료 ${pending.length}건을 먼저 정리하고, 가장 매출과 회원경험에 가까운 업무 1건을 상단에 두세요.` : "우선업무 흐름이 안정적입니다. 다음 일정 전까지 완료 기록을 남기면 코칭 정확도가 올라갑니다."],
-    ["시간관리", nextEntry ? `다음 일정은 ${nextEntry.time} ${getScheduleEntryText(nextEntry)}입니다. 시작 전 준비물과 고객 응대 포인트를 5분 전에 확인하세요.` : "다음 일정이 비어 있습니다. 센터관리, 상담 후보 확인, 시설 점검 중 하나를 시간표에 배치하세요."],
-    ["센터운영", visits ? `오늘 출석 ${visits}명 기준으로 상담/재등록 행동 ${salesAction}건입니다. 출석 대비 3% 이상을 상담 기록으로 남기는 것을 권장합니다.` : "다짐 출석/매출 자료를 입력하면 운영 코칭이 더 구체화됩니다."],
-    ["영업", expiring ? `만료 예정 ${expiring}명을 우선 확인하세요. PT ${ptTotal}건 이후 재등록 가능 회원에게 당일 안내를 연결하세요.` : "만료 예정자가 없거나 미입력 상태입니다. 상담, 아웃바운드, 재등록 후보를 기록해 매출 루프를 만드세요."],
-    ["SNS 홍보", `${snsReview.headline} ${snsReview.channelCoach}`],
-  ];
+  const isCenter = page?.type === "center";
+  const now = getDagymScheduleKstParts(new Date());
+  const minute = timeToMinutes(now.time);
+  const classes = (log.schedule || []).flatMap(entry => normalizeScheduleEntryItems(entry)
+    .filter(item => item.source === "dagym-monthly-pt")
+    .map(item => ({ id: item.sourceId, status: item.dagymStatus || "scheduled",
+      past: dateKey < now.dateKey || (dateKey === now.dateKey && timeToMinutes(entry.time) + 60 <= minute) })));
+  const leave = !isCenter && getApprovedLeaveForDate(getEmployeeWorklogId(employee), dateKey);
+  const off = !isCenter && !log.clockIn && ((leave && getLaborLeaveType(leave.leaveType).mode === "full")
+    || isOffWorkHours(getOverviewScheduledWorkHours(employee, dateKey, log)));
+  const messages = window.FitnessRoleFeedback?.daily?.({
+    employee, isCenter, ops, expiring: dagym?.expiring, classes, pending: pending.length, off,
+  }) || [["오늘 한 가지", "시간표에서 다음 일정과 인계할 내용을 확인하세요."]];
+  if (!off) {
+    messages.push(["오늘 환영", getPersonalizedWelcomeMessage(employee, log)]);
+    const signal = getDagymDailyAnalysis(dateKey)?.coaching;
+    if (signal?.headline && window.FitnessRoleFeedback?.role(employee, isCenter) === "manager") {
+      messages.push(["전일 경영신호", signal.headline]);
+      if (signal.todayAction) messages.push(["오늘 실행방향", signal.todayAction]);
+    }
+  }
+  if (!off && window.FitnessRoleFeedback?.role(employee, isCenter) === "marketing") {
+    const review = buildFitnessSnsReview(log);
+    messages.push(["SNS 홍보", `${review.headline} ${review.channelCoach}`]);
+  }
   return messages;
 }
 
