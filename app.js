@@ -3099,7 +3099,12 @@ function canManageSharedSiteWeatherSettings() {
 
 function clearWeatherCacheForSite(siteKey = "") {
   const cacheSuffix = `::${siteKey}`;
-  // Address changes invalidate coordinates, never erase dated weather history.
+  // A changed address invalidates current observations and forecasts for
+  // the previous location, but never the weather recorded on past days.
+  for (const [key, record] of Object.entries(state.weatherCache || {})) {
+    if (record?.siteKey === siteKey && record.dateKey >= todayKey &&
+        record.address !== getSiteWeatherAddress(siteKey)) delete state.weatherCache[key];
+  }
   delete state.weatherLocationCache?.[siteKey];
   Array.from(weatherBatchAttempted).forEach((requestKey) => {
     if (requestKey.endsWith(cacheSuffix)) weatherBatchAttempted.delete(requestKey);
@@ -3192,6 +3197,9 @@ function applyRemoteWeatherForDate(remoteState, dateKey, userId) {
 function getWeatherRecordForSite(siteKey = "", dateKey = getActiveDateKey()) {
   if (authState.user && !weatherRemoteDates.has(`${authState.user.id}::${dateKey}`)) return null;
   const record = state.weatherCache?.[getWeatherCacheKey(siteKey, dateKey)];
+  // A late snapshot can contain the former address after the local reset.
+  const address = getSiteWeatherAddress(siteKey);
+  if (dateKey >= todayKey && address && record?.address && record.address !== address) return null;
   return record?.dateKey === dateKey && record?.siteKey === siteKey ? record : null;
 }
 
@@ -3331,6 +3339,7 @@ function renderWeatherDateButton(button, employee, dateKey = getActiveDateKey(),
   button.classList.toggle("is-weather-today", isToday);
   button.setAttribute("aria-disabled", String(isToday));
   if (!isToday) {
+    delete button.dataset.weatherStatus;
     button.textContent = "오늘";
     button.title = "오늘 날짜로 이동";
     button.setAttribute("aria-label", "오늘 날짜로 이동");
@@ -3345,10 +3354,12 @@ function renderWeatherDateButton(button, employee, dateKey = getActiveDateKey(),
   }
   const record = getWeatherRecordForSite(siteKey, dateKey);
   const requestKey = getWeatherCacheKey(siteKey, dateKey);
-  const loading = Boolean(address && weatherRequestInFlight.has(requestKey));
-  const failed = Boolean(address && !record && weatherRequestFailures.has(requestKey));
-  const icon = record ? getWeatherConditionIcon(record) : loading ? "…" : "–";
-  const range = record ? formatWeatherTemperatureRange(record) : loading ? "확인중" : failed ? "조회 실패" : "기록 없음";
+  const failed = Boolean(address && !record && !canAutomaticallyRequestWeather(requestKey));
+  const loading = !failed && Boolean(address && weatherRequestInFlight.has(requestKey));
+  button.disabled = !failed;
+  button.setAttribute("aria-disabled", String(!failed));
+  const icon = record ? getWeatherConditionIcon(record) : loading ? "…" : failed ? "↻" : "–";
+  const range = record ? formatWeatherTemperatureRange(record) : loading ? "확인중" : failed ? "재시도" : "기록 없음";
   button.dataset.weatherStatus = record ? "ready" : loading ? "loading" : failed ? "retry" : address ? "pending" : "missing";
   button.innerHTML = `<i aria-hidden="true">${escapeHtml(icon)}</i><small>${escapeHtml(range)}</small>`;
   const failureMessage = weatherRequestFailures.get(requestKey)?.message;
@@ -3384,7 +3395,7 @@ function renderWeatherDateButtons(dateKey = getActiveDateKey()) {
 function getHistoricalWeatherBannerMarkup(record, siteKey = "", dateKey = getActiveDateKey()) {
   const icon = getWeatherConditionIcon(record || {});
   const summary = record
-    ? formatWeatherTemperatureRange(record)
+    ? (dateKey < todayKey && record.condition ? record.condition + " · " : "") + formatWeatherTemperatureRange(record)
     : getMissingWeatherLabel(dateKey);
   return `<i aria-hidden="true">${escapeHtml(icon)}</i><b>${escapeHtml(summary)}</b>`;
 }
@@ -3397,11 +3408,11 @@ function renderHistoricalWeatherBanners(dateKey = getActiveDateKey()) {
     const worklogPulse = document.getElementById("worklogPulse");
     const fitnessTicker = document.getElementById("fitnessCoachingTicker");
     if (worklogPulse) {
-      worklogPulse.classList.remove("is-historical-weather");
+      worklogPulse.classList.remove("is-historical-weather", "is-forecast-weather");
       worklogPulse.disabled = false;
     }
     if (fitnessTicker) {
-      fitnessTicker.classList.remove("is-historical-weather");
+      fitnessTicker.classList.remove("is-historical-weather", "is-forecast-weather");
       fitnessTicker.disabled = false;
     }
     return;
@@ -3412,7 +3423,8 @@ function renderHistoricalWeatherBanners(dateKey = getActiveDateKey()) {
   const pulse = document.getElementById("worklogPulse");
   const pulseText = document.getElementById("worklogPulseText");
   if (pulse && pulseText) {
-    pulse.classList.add("is-historical-weather");
+    pulse.classList.toggle("is-historical-weather", dateKey < todayKey);
+    pulse.classList.toggle("is-forecast-weather", dateKey > todayKey);
     pulse.disabled = true;
     pulseText.innerHTML = getHistoricalWeatherBannerMarkup(worklogRecord, worklogSiteKey, dateKey);
     pulse.setAttribute("aria-label", getWeatherAccessibleTitle(worklogRecord, worklogSiteKey));
@@ -3425,9 +3437,10 @@ function renderHistoricalWeatherBanners(dateKey = getActiveDateKey()) {
   const tickerLabel = ticker?.querySelector("b");
   const tickerText = document.getElementById("fitnessCoachingTickerText");
   if (ticker && tickerLabel && tickerText) {
-    ticker.classList.add("is-historical-weather");
+    ticker.classList.toggle("is-historical-weather", dateKey < todayKey);
+    ticker.classList.toggle("is-forecast-weather", dateKey > todayKey);
     ticker.disabled = true;
-    tickerLabel.textContent = "기록 날씨";
+    tickerLabel.textContent = dateKey > todayKey ? "날씨 예보" : "기록 날씨";
     tickerText.innerHTML = getHistoricalWeatherBannerMarkup(fitnessRecord, fitnessSiteKey, dateKey);
     tickerText.dataset.tickerText = "";
     ticker.setAttribute("aria-label", getWeatherAccessibleTitle(fitnessRecord, fitnessSiteKey));
@@ -17926,7 +17939,7 @@ function renderFitnessCoaching() {
     ticker.dataset.tickerText = tickerText;
   }
   if (tickerButton) {
-    tickerButton.classList.remove("is-historical-weather");
+    tickerButton.classList.remove("is-historical-weather", "is-forecast-weather");
     tickerButton.disabled = false;
     tickerButton.querySelector("b").textContent = "AI 코칭";
     tickerButton.setAttribute("aria-label", "AI 코칭 자세히 보기");
@@ -18455,7 +18468,7 @@ function renderWorklogSummary(log) {
           : canEditCurrentWorklog() ? "업무나 일정을 입력하세요" : "등록된 업무·일정 없음";
   }
   if (pulse) {
-    pulse.classList.remove("is-historical-weather");
+    pulse.classList.remove("is-historical-weather", "is-forecast-weather");
     pulse.dataset.pulseTone = pending ? "attention" : completed ? "clear" : "empty";
     pulse.disabled = false;
     pulse.setAttribute("aria-label", `AI 코칭 열기 · ${pulseText?.textContent || "오늘 업무 확인"}`);
@@ -32372,7 +32385,13 @@ document.getElementById("selectedDateButton").onclick = (event) => {
   toggleWorklogCalendar();
 };
 document.getElementById("nextDateButton").onclick = () => moveSelectedDate(1);
-document.getElementById("todayJumpButton").onclick = () => setSelectedDateKey(todayKey);
+function jumpToTodayOrRetryWeather(button, scope) {
+  if (getActiveDateKey() === todayKey && button.dataset.weatherStatus === "retry") {
+    return refreshWeatherForScope(scope);
+  }
+  setSelectedDateKey(todayKey);
+}
+document.getElementById("todayJumpButton").onclick = event => jumpToTodayOrRetryWeather(event.currentTarget, "worklog");
 document.getElementById("returnToWorklogOverviewButton")?.addEventListener("click", () => {
   resetMobileDayFocusToSplit({ blur: true });
   returnToStaffList();
@@ -32445,7 +32464,7 @@ document.getElementById("fitnessAddTimeButton")?.addEventListener("click", () =>
 document.getElementById("fitnessWorkModeButton")?.addEventListener("click", toggleFitnessWorkMode);
 document.getElementById("fitnessPrevDateButton")?.addEventListener("click", () => moveSelectedDate(-1));
 document.getElementById("fitnessNextDateButton")?.addEventListener("click", () => moveSelectedDate(1));
-document.getElementById("fitnessTodayButton")?.addEventListener("click", () => setSelectedDateKey(todayKey));
+document.getElementById("fitnessTodayButton")?.addEventListener("click", event => jumpToTodayOrRetryWeather(event.currentTarget, "fitness-log"));
 document.getElementById("fitnessDateButton")?.addEventListener("click", (event) => {
   event.stopPropagation();
   openFitnessCalendar();
@@ -32785,6 +32804,7 @@ document.getElementById("executiveDateButton")?.addEventListener("click", (event
 });
 document.getElementById("executiveTodayButton")?.addEventListener("click", (event) => {
   event.stopPropagation();
+  if (event.currentTarget.dataset.weatherStatus === "retry") return jumpToTodayOrRetryWeather(event.currentTarget, "executive");
   setSelectedDateKey(todayKey);
   switchView("executive");
 });

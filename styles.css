@@ -29008,14 +29008,14 @@ body.is-fitness-focus-open.is-fitness-coaching-open .fitness-coaching-sheet {
   box-shadow: inset 0 3px 0 rgba(190, 128, 47, 0.44);
 }
 
-#view-today .worklog-pulse.is-historical-weather,
-#view-fitness-log .fitness-coaching-ticker.is-historical-weather {
+#view-today .worklog-pulse:is(.is-historical-weather,.is-forecast-weather),
+#view-fitness-log .fitness-coaching-ticker:is(.is-historical-weather,.is-forecast-weather) {
   cursor: default;
   opacity: 1;
 }
 
-#view-today .worklog-pulse.is-historical-weather span,
-#view-fitness-log .fitness-coaching-ticker.is-historical-weather span {
+#view-today .worklog-pulse:is(.is-historical-weather,.is-forecast-weather) span,
+#view-fitness-log .fitness-coaching-ticker:is(.is-historical-weather,.is-forecast-weather) span {
   display: flex !important;
   align-items: center;
   justify-content: center;
@@ -29030,29 +29030,29 @@ body.is-fitness-focus-open.is-fitness-coaching-open .fitness-coaching-sheet {
   transform: none !important;
 }
 
-#view-today .worklog-pulse.is-historical-weather span::before,
-#view-fitness-log .fitness-coaching-ticker.is-historical-weather span::before {
+#view-today .worklog-pulse:is(.is-historical-weather,.is-forecast-weather) span::before,
+#view-fitness-log .fitness-coaching-ticker:is(.is-historical-weather,.is-forecast-weather) span::before {
   display: none !important;
   content: none !important;
 }
 
-#view-today .worklog-pulse.is-historical-weather i,
-#view-fitness-log .fitness-coaching-ticker.is-historical-weather i {
+#view-today .worklog-pulse:is(.is-historical-weather,.is-forecast-weather) i,
+#view-fitness-log .fitness-coaching-ticker:is(.is-historical-weather,.is-forecast-weather) i {
   flex: 0 0 auto;
   font-size: 16px;
   font-style: normal;
 }
 
-#view-today .worklog-pulse.is-historical-weather b,
-#view-fitness-log .fitness-coaching-ticker.is-historical-weather span b {
+#view-today .worklog-pulse:is(.is-historical-weather,.is-forecast-weather) b,
+#view-fitness-log .fitness-coaching-ticker:is(.is-historical-weather,.is-forecast-weather) span b {
   flex: 0 0 auto;
   color: inherit;
   font-size: 12px;
   white-space: nowrap;
 }
 
-#view-today .worklog-pulse.is-historical-weather small,
-#view-fitness-log .fitness-coaching-ticker.is-historical-weather small {
+#view-today .worklog-pulse:is(.is-historical-weather,.is-forecast-weather) small,
+#view-fitness-log .fitness-coaching-ticker:is(.is-historical-weather,.is-forecast-weather) small {
   overflow: hidden;
   color: rgba(255, 254, 250, 0.72);
   font-size: 10px;
@@ -29080,8 +29080,8 @@ body.is-fitness-focus-open.is-fitness-coaching-open .fitness-coaching-sheet {
     font-size: 8px;
   }
 
-  #view-today .worklog-pulse.is-historical-weather small,
-  #view-fitness-log .fitness-coaching-ticker.is-historical-weather small {
+  #view-today .worklog-pulse:is(.is-historical-weather,.is-forecast-weather) small,
+  #view-fitness-log .fitness-coaching-ticker:is(.is-historical-weather,.is-forecast-weather) small {
     display: none;
   }
 }
@@ -29377,6 +29377,7 @@ body.is-fitness-focus-open.is-fitness-coaching-open .fitness-coaching-sheet {
   color: #cfe8d7;
 }
 
+#view-today .worklog-pulse.is-forecast-weather::before { content: "날씨 예보"; color: #dbe9df; }
 #view-today .worklog-pulse.is-historical-weather::before {
   content: "기록 날씨";
   color: #dbe9df;
@@ -32524,13 +32525,13 @@ body #view-fitness-log #fitnessOpsSummaryButton { grid-template-rows:auto auto; 
   display: inline-flex;
   white-space: nowrap;
 }
-#view-today .worklog-pulse.is-historical-weather span,
-#view-fitness-log .fitness-coaching-ticker.is-historical-weather span {
+#view-today .worklog-pulse:is(.is-historical-weather,.is-forecast-weather) span,
+#view-fitness-log .fitness-coaching-ticker:is(.is-historical-weather,.is-forecast-weather) span {
   flex-wrap: nowrap;
   white-space: nowrap;
 }
 
-#view-fitness-log .fitness-coaching-ticker.is-historical-weather > b {
+#view-fitness-log .fitness-coaching-ticker:is(.is-historical-weather,.is-forecast-weather) > b {
   display: none;
 }
 @media (max-width: 640px) {
