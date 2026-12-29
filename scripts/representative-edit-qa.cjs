@@ -78,6 +78,10 @@ async function browserCheck(engine,width){
       document.body.replaceChildren(document.getElementById("worklogEditLockBanner"));
       renderWorklogEditLockBanner();
     },{viewer,target,date,name});
+    assert.deepEqual(await p.evaluate(()=>{
+      const log={schedule:[],fitnessOps:{contractOther:"1"},fitnessOpsManual:{contractOther:true}};
+      return [getOverviewFitnessOps(log).contract,getReportArchiveFitnessSummary([log]).contract];
+    }),[1,1]);
     assert.equal(await p.locator("[data-rep-edit]").count(),0);
     await p.evaluate(()=>{controlTowerEmails.add(authState.user.email);renderWorklogEditLockBanner()});
     await p.locator("[data-rep-edit]").click();

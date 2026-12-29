@@ -6017,7 +6017,7 @@ function getOverviewFitnessOps(log) {
   const ops = { ...createFitnessOps(), ...(log.fitnessOps || {}) };
   const paidPt = numberValue(ops.ptRegular) + numberValue(ops.ptOther);
   const freePt = numberValue(ops.ptFree);
-  const contract = numberValue(ops.customerNew) + numberValue(ops.customerRenewal) + numberValue(ops.dayPass);
+  const contract = numberValue(ops.customerNew) + numberValue(ops.customerRenewal) + numberValue(ops.dayPass) + numberValue(ops.contractOther);
   const snsPromotion = numberValue(ops.snsPromotion);
   const marketing = snsPromotion + numberValue(ops.outbound) + numberValue(ops.outsideSales);
   return { ops, paidPt, freePt, contract, snsPromotion, marketing };
