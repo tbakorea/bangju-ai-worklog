@@ -259,7 +259,9 @@ async function reports(req, res) {
     const people = roster.map((p) => ({
       id: p.id,
       name: clean(p.name) || "이름 미등록",
-      site: unit(p) || "소속 미확인",
+      // This display alias must never change the unit() access decision.
+      site: unit(p) || (level === "all" && /^(?:\(주\)|㈜)?비욘드컴퍼니\/비욘드피트니스$/.test(clean(p.org).replace(/\s+/g,""))
+        && !/동천|옥동|워크베이스|워크박스|tba/i.test(p.workplace || "") ? "비욘드 · 피트니스" : "소속 미확인"),
       ...(owner && p.id !== me.id
         ? {
             role: p.role,

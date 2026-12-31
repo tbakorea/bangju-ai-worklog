@@ -1884,6 +1884,13 @@ async function checkControlTower(browser) {
   await page.close();
 }
 
+async function seedActiveTrainer(page) {
+  // Mission and ledger scenarios require a current assignee, not the departed seed.
+  await page.evaluate(() => window.eval(`Object.assign(employees.find(e=>e.id==="fitness-trainer-1"),{
+    name:"가상트레이너",nickname:"가상트레이너",email:"active-trainer@example.invalid",worklogStatus:"active"
+  })`));
+}
+
 async function checkRepresentativeProfileSeparation(browser) {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   const errors = [];
@@ -1930,6 +1937,7 @@ async function checkRepresentativeProfileSeparation(browser) {
     window.eval("renderFitnessWorklog")?.(log);
   });
   await page.waitForTimeout(120);
+  await page.locator("#worklogOpening").waitFor({state:"detached"});
   const metrics = await page.evaluate(() => {
     const header = document.querySelector("#globalHeaderTitle")?.textContent?.trim() || "";
     const pager = document.querySelector("#fitnessLogPagerTitle")?.textContent?.trim() || "";
@@ -2216,6 +2224,7 @@ async function checkKimSungminBeyondFitnessReadScope(browser) {
     localStorage.setItem("beyond-worklog-global-view-mode", "ceo");
   });
   await page.goto(target, { waitUntil: "domcontentloaded" });
+  await seedActiveTrainer(page);
   await page.evaluate(() => {
     document.body.classList.add("physical-phone-device");
     document.body.dataset.layoutMode = "phone";
@@ -2654,6 +2663,7 @@ async function checkUnclassifiedFitnessEmployeeCanEditOwnProfileWorklog(browser)
 
 async function checkFitnessManagerCanEditOwnWorklog(browser) {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await page.clock.setFixedTime(new Date("2026-08-02T01:00:00Z"));
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.addInitScript(() => {
@@ -2716,6 +2726,7 @@ async function checkFitnessManagerCanEditOwnWorklog(browser) {
     localStorage.setItem("beyond-worklog-global-view-mode", "ceo");
   });
   await page.goto(target, { waitUntil: "domcontentloaded" });
+  await seedActiveTrainer(page);
   await page.evaluate(() => {
     document.body.classList.add("physical-phone-device");
     document.body.dataset.layoutMode = "phone";
@@ -2757,7 +2768,7 @@ async function checkFitnessManagerCanEditOwnWorklog(browser) {
     autoCounterSource: document.querySelector('[data-fitness-field="snsPromotion"]')?.closest("label")?.dataset.valueSource || "",
     julyManager: buildFitnessCenterEmployeeMonthRow(getFitnessCenterEmployees().find((employee) => isFitnessManagerRosterIdentity(employee)), "2026-07").ops,
     augustManager: buildFitnessCenterEmployeeMonthRow(getFitnessCenterEmployees().find((employee) => isFitnessManagerRosterIdentity(employee)), "2026-08").ops,
-    julyTrainer: buildFitnessCenterEmployeeMonthRow(getFitnessCenterEmployees().find((employee) => /홍현규/.test(employee.name || "")), "2026-07").ops,
+    julyTrainer: buildFitnessCenterEmployeeMonthRow(getFitnessCenterEmployees().find((employee) => /가상트레이너/.test(employee.name || "")), "2026-07").ops,
   })`));
   const parsed = JSON.parse(metrics);
   if (parsed.activeView !== "fitness-log") fail("Park fitness manager should land on fitness worklog", metrics);
@@ -3001,7 +3012,7 @@ async function checkFitnessManagerCanEditOwnWorklog(browser) {
       return Boolean(panel && panel.scrollWidth <= panel.clientWidth + 1);
     })(),
   }));
-  if (!centerMonth.title.includes("2026.07") || !centerMonth.rows.includes("박주홍") || !centerMonth.rows.includes("홍현규")
+  if (!centerMonth.title.includes("2026.07") || !centerMonth.rows.includes("박주홍") || !centerMonth.rows.includes("가상트레이너")
     || !centerMonth.foot.includes("12") || !centerMonth.foot.includes("1")) {
     fail("fitness center month view must accumulate every employee into the monthly status and total", JSON.stringify(centerMonth));
   }
@@ -3025,7 +3036,7 @@ async function checkFitnessTrainerCanEditOwnWorklog(browser) {
       selectedEmployeeId: "beyond-fitness-manager",
       fitnessWritableEmployeeId: "beyond-fitness-manager",
       profile: {
-        email: "gusrd1005@gmail.com",
+        email: "active-trainer@example.invalid",
         role: "직원",
         name: "가입직원",
         org: "미분류",
@@ -3039,21 +3050,26 @@ async function checkFitnessTrainerCanEditOwnWorklog(browser) {
     localStorage.setItem("beyond-worklog-global-view-mode", "ceo");
   });
   await page.goto(target, { waitUntil: "domcontentloaded" });
+  await seedActiveTrainer(page);
   await page.evaluate(() => {
     document.body.classList.add("physical-phone-device");
     document.body.dataset.layoutMode = "phone";
     document.body.dataset.viewMode = "ceo";
     window.eval(`
-      authState.user = { id: "hong-hyeongyu-user", email: "gusrd1005@gmail.com" };
+      profilePlacementOverrides["active-trainer@example.invalid"] = {
+        ...Object.values(profilePlacementOverrides).find(p=>p.mappedEmployeeId==="fitness-trainer-1"),
+        name:"가상트레이너",nickname:"가상트레이너"
+      };
+      authState.user = { id: "qa-active-trainer", email: "active-trainer@example.invalid" };
       normalizeState();
       switchView(getInitialLandingView());
     `);
   });
   await page.waitForTimeout(350);
-  await page.fill("#fitnessTaskBoard .task-text-input", "홍현규 트레이너 업무 입력 저장 확인");
+  await page.fill("#fitnessTaskBoard .task-text-input", "가상트레이너 업무 입력 저장 확인");
   await page.waitForFunction(() => {
     const snapshot = JSON.parse(localStorage.getItem("beyond-worklog-state-v1") || "{}");
-    return snapshot.employeeLogs?.[snapshot.selectedDateKey]?.["fitness-trainer-1"]?.tasks?.[0]?.text === "홍현규 트레이너 업무 입력 저장 확인";
+    return snapshot.employeeLogs?.[snapshot.selectedDateKey]?.["fitness-trainer-1"]?.tasks?.[0]?.text === "가상트레이너 업무 입력 저장 확인";
   });
   const metrics = await page.evaluate(() => window.eval(`JSON.stringify({
     activeView: document.body.dataset.activeView,
@@ -3071,12 +3087,12 @@ async function checkFitnessTrainerCanEditOwnWorklog(browser) {
     || parsed.fitnessWritableEmployeeId !== "fitness-trainer-1"
     || !parsed.canEdit
     || parsed.taskDisabled
-    || !/홍현규|홍트/.test(parsed.identity)
-    || parsed.savedText !== "홍현규 트레이너 업무 입력 저장 확인"
+    || !/가상트레이너/.test(parsed.identity)
+    || parsed.savedText !== "가상트레이너 업무 입력 저장 확인"
     || parsed.storageText !== parsed.savedText) {
-    fail("Hong Hyeon-gyu should land on and save his own trainer worklog", metrics);
+    fail("Active trainer should land on and save his own trainer worklog", metrics);
   }
-  if (errors.length) fail("Hong Hyeon-gyu fitness worklog page errors", errors.join(" | "));
+  if (errors.length) fail("Active trainer worklog page errors", errors.join(" | "));
   await page.close();
 }
 
@@ -6200,6 +6216,7 @@ async function checkApprovalRepairMissingRpcFallsBack(browser) {
 
 async function checkDagymPreviousDayGuidanceFlow(browser) {
   const { page, errors } = await openPage(browser, { width: 390, height: 844 });
+  await seedActiveTrainer(page);
   await page.evaluate(() => {
     window.eval(`
       authState.user = { id: "owner-guidance-qa", email: "j3010@ymail.com" };
@@ -6271,13 +6288,13 @@ async function checkDagymPreviousDayGuidanceFlow(browser) {
 
   await page.evaluate(() => {
     window.eval(`
-      authState.user = { id: "trainer-guidance-qa", email: "gusrd1005@gmail.com" };
+      authState.user = { id: "trainer-guidance-qa", email: "active-trainer@example.invalid" };
       state.profile = {
         ...state.profile,
         authUserId: "trainer-guidance-qa",
-        email: "gusrd1005@gmail.com",
-        name: "홍현규",
-        nickname: "홍현규",
+        email: "active-trainer@example.invalid",
+        name: "가상트레이너",
+        nickname: "가상트레이너",
         org: "비욘드 피트니스",
         workplace: "비욘드 피트니스",
         role: "트레이너",
@@ -6664,6 +6681,7 @@ async function checkDagymDirectReportImport(browser) {
 
 async function checkDagymTrainerScheduleProjection(browser) {
   const { page, errors } = await openPage(browser, { width: 1024, height: 768 });
+  await seedActiveTrainer(page);
   const result = await page.evaluate(() => window.eval(`(() => {
     authState.user = { id: "dagym-owner-qa", email: "j3010@ymail.com" };
     state.profile = {
@@ -6847,7 +6865,7 @@ async function checkUnifiedCommandPalette(browser) {
     openGlobalCommandPalette();
   `));
   await page.waitForTimeout(120);
-  await page.fill("#globalCommandInput", "김영채");
+  await page.fill("#globalCommandInput", "이다빈");
   await page.waitForTimeout(100);
   const metrics = await page.evaluate(() => {
     const palette = document.getElementById("globalCommandPalette");
@@ -6859,7 +6877,7 @@ async function checkUnifiedCommandPalette(browser) {
       inViewport: Boolean(rect && rect.left >= 0 && rect.right <= window.innerWidth && rect.top >= 0 && rect.bottom <= window.innerHeight),
     };
   });
-  if (metrics.hidden || metrics.resultCount < 1 || !metrics.text.includes("김영채") || !metrics.inViewport) {
+  if (metrics.hidden || metrics.resultCount < 1 || !metrics.text.includes("이다빈") || !metrics.inViewport) {
     fail("unified command palette should find an employee without clipping", JSON.stringify(metrics));
   }
   await page.click("#globalCommandList [data-global-command-index]");
@@ -6869,7 +6887,7 @@ async function checkUnifiedCommandPalette(browser) {
     employeeId: state.selectedEmployeeId,
     paletteHidden: document.getElementById("globalCommandPalette")?.hidden,
   }));
-  if (destination.view !== "fitness-log" || destination.employeeId !== "fitness-info-kimyoungchae" || !destination.paletteHidden) {
+  if (destination.view !== "fitness-log" || destination.employeeId !== "fitness-weekday-info-idabin" || !destination.paletteHidden) {
     fail("employee command should open the correct worklog", JSON.stringify(destination));
   }
   if (errors.length) fail("unified command palette page errors", errors.join(" | "));
@@ -6878,9 +6896,10 @@ async function checkUnifiedCommandPalette(browser) {
 
 async function checkFitnessPaidPtCanonicalLedger(browser) {
   const { page, errors } = await openPage(browser, { width: 1180, height: 820 });
+  await seedActiveTrainer(page);
   const raw = await page.evaluate(() => window.eval(`(() => {
     const manager = getFitnessCenterEmployees().find((employee) => isFitnessManagerRosterIdentity(employee));
-    const trainer = getFitnessCenterEmployees().find((employee) => /홍현규/.test(employee.name || employee.nickname || ""));
+    const trainer = getFitnessCenterEmployees().find((employee) => /가상트레이너/.test(employee.name || employee.nickname || ""));
     if (!manager || !trainer) return JSON.stringify({ missingRoster: true });
 
     const makeLog = (employee, dateKey) => {

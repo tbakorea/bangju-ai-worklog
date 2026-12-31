@@ -2243,6 +2243,68 @@ function restoreOwnedInputDraftsIntoState(targetState = {}, { migrateLegacy = fa
   return restored;
 }
 
+// Restore only the signed-in author's recent fitness drafts, with explicit
+// confirmation. Never update a server row or recreate a corrected/submitted record.
+function recoverableFitnessDrafts() {
+  if (!authState.user?.id || !isSameAuthProfile() || !isProfileApproved() ||
+      isRepresentativeProfile() || !isFitnessEmployeeRecord(state.profile)) return [];
+  const employeeId = getProfileMappedEmployeeId();
+  const userId = authState.user.id;
+  const queued = Object.values(readRemoteSaveOutbox());
+  return Object.values(readInputDraftStore()).filter(d =>
+    d?.userId === userId && d.employeeId === employeeId && d.log?.employeeId === employeeId &&
+    isRestorableInputDraft(d) && canEditEmployeeSlot(employeeId) && canEditWorklogDate(employeeId,d.dateKey) &&
+    isEmployeeWorklogParticipantOnDate(state.profile,d.dateKey) && !authState.remoteSnapshotInFlight?.has(d.dateKey) &&
+    d.dateKey < todayKey && formatDateKey(parseDateKey(d.dateKey)) === d.dateKey &&
+    !d.log.representativeRevision && !d.log.shiftPlan && !d.log.shiftClosedAt &&
+    !queued.some(e=>e.dateKey===d.dateKey) && hasSubmittableWorklogContent(d.log) &&
+    getRemoteSaveAcknowledgedAt(d.dateKey) < d.savedAt
+  ).sort((a,b)=>b.dateKey.localeCompare(a.dateKey));
+}
+async function checkFitnessDrafts() {
+  const user = authState.user;
+  const drafts = recoverableFitnessDrafts();
+  if (!drafts.length || !supabaseClient || navigator.onLine===false) return;
+  const current = d => user===authState.user && recoverableFitnessDrafts().some(item=>
+    item.dateKey===d.dateKey && item.savedAt===d.savedAt);
+  const empty = async date => {
+    const {data,error} = await supabaseClient.from("worklog_states").select("id")
+      .eq("user_id",user.id).eq("log_date",date).limit(1);
+    if (error || !Array.isArray(data)) throw Error("draft lookup");
+    return data.length===0;
+  };
+  const eligible = [];
+  for (const draft of drafts) {
+    if (current(draft) && await empty(draft.dateKey) && current(draft)) eligible.push(draft);
+  }
+  if (!eligible.length || !eligible.every(current)) return;
+  const lines = eligible.map(({dateKey,log}) => {
+    const count = (log.schedule||[]).filter(item=>getScheduleEntryText(item)).length;
+    return dateKey+" · 일정 "+count+"건 · "+(log.clockIn||"미기록")+" ~ "+(log.clockOut||"미기록");
+  });
+  if (!confirm("이 기기에 남은 본인 일지를 서버에 복구할까요?\n"+lines.join("\n")+"\n취소하면 기기에 그대로 보관됩니다.")) return;
+  const restored = [];
+  for (const draft of eligible) {
+    const {dateKey, employeeId, log} = draft;
+    if (!current(draft) || !await empty(dateKey) || !current(draft)) continue;
+    const profile = getSnapshotProfile();
+    if (profile.authUserId!==user.id || !profile.org) return;
+    const snapshot = {profile, ownerEmployeeId:employeeId, ownerWorklogVersion:2,
+      ownerWorklog:log, employeeLogs:{[dateKey]:{[employeeId]:log}}};
+    const result = await supabaseClient.from("worklog_states").insert({
+      user_id:user.id,organization:profile.org,log_date:dateKey,state:snapshot
+    }).select("id,updated_at").single();
+    if (user!==authState.user) return;
+    if (result.error || !result.data?.id || !current(draft)) continue;
+    markRemoteSaveAcknowledged(dateKey,result.data.updated_at);
+    clearAcknowledgedInputDraft(snapshot,dateKey);
+    restored.push(dateKey);
+  }
+  if (user===authState.user) showAppToast("본인 일지 복구 "+restored.length+"/"+eligible.length+"건"+
+    (restored.length ? " · "+restored.join(", ") : "")+
+    (restored.length<eligible.length ? " · 미복구 건은 기기에 보관했습니다." : ""),4500);
+}
+
 function persistCurrentInputDraft() {
   if (!authState.user || !isWorklogEditView() || !canEditCurrentWorklog()) return false;
   const dateKey = getActiveDateKey();
@@ -12725,6 +12787,7 @@ function clearAuthRuntimeState() {
   authState.remoteSnapshotInFlight = new Map();
   authState.remoteSnapshotQueued = new Set();
   authState.remoteSaveAcknowledgedAt = new Map();
+  periodBooks.clear();
   ShiftReports.clear();
   clearInterval(authState.visibleWorklogsTimer);
   authState.visibleWorklogsTimer = null;
@@ -13083,6 +13146,7 @@ async function applySession(session) {
   await flushOfflineRemoteSaveQueue();
   if (authState.user?.id !== nextUserId) return;
   scheduleRemoteSave(0);
+  checkFitnessDrafts().catch(()=>{if (authState.user?.id===nextUserId) showAppToast("기기 임시본 확인 대기 · 연결 후 다시 열어 주세요.");});
   startApprovalNotificationPolling();
   startVisibleWorklogPolling();
   startExecutiveWorklogPolling();
@@ -13402,11 +13466,17 @@ async function saveRemoteSnapshot(dateKey = getActiveDateKey()) {
         return false;
       }
       setWorklogSaveStatus("saving");
-      const result = await upsertRemoteWorklogSnapshot({ dateKey: key, organization, snapshot });
+      let result;
+      try {
+        result = await upsertRemoteWorklogSnapshot({ dateKey: key, organization, snapshot });
+      } catch {
+        result = {ok:false};
+      }
       if (viewer !== authState.user?.id) return false;
       if (!result.ok) {
+        const latest = !result.conflict && authState.remoteSnapshotQueued.has(key) ? buildRemoteSnapshot(key) : snapshot;
         authState.remoteSnapshotQueued.delete(key);
-        queueRemoteSnapshotForRetry(key, snapshot, result.conflict);
+        queueRemoteSnapshotForRetry(key, latest.ownerWorklog || !snapshot.ownerWorklog ? latest : snapshot, result.conflict);
         if (deniedWorklogSave(result.error)) blockWorklogSession(archiveAccessNotice);
         else if (result.conflict) {
           renderAuthStatus("원본 변경 · 이전 입력은 기기에 보관했습니다. 새로고침해 확인해주세요.");
@@ -15800,6 +15870,12 @@ function renderPtDayStrip(log) {
 function renderFitnessWorklog(log = getSelectedLog()) {
   const page = getCurrentFitnessLogPage();
   const isCenter = page?.type === "center";
+  if (activeView==="fitness-log") {
+    const book=loadPeriodBook(getActiveDateKey().slice(0,7));
+    const notice=document.getElementById("fitnessPeriodNotice");
+    notice.textContent=periodMessage(book);
+    notice.hidden=!notice.textContent;
+  }
   if (page?.type === "employee") {
     if (page.id !== state.selectedEmployeeId && activeView === "fitness-log") state.selectedEmployeeId = page.id;
     log = getFitnessEmployeeLogForDate(page.employee || { id: page.id }, getActiveDateKey())
@@ -15887,14 +15963,82 @@ function getFitnessCalendarDateKeys(mode = state.fitnessCalendarMode, dateKey = 
   return mode === "week" ? getWeekDateKeys(dateKey) : getWorklogMonthDateKeys(dateKey);
 }
 
+// The overview only loads the selected day. Keep period reads separate from
+// writable diaries, local drafts, pending saves and representative corrections.
+const periodBooks = new Map();
+function periodBookKey(month) {
+  return authState.user?.id && isRepresentativeProfile() && isProfileApproved() && isSameAuthProfile()
+    ? authState.user.id + "|" + month : "";
+}
+function periodLog(employee, date) {
+  const book = periodBooks.get(periodBookKey(date.slice(0,7)));
+  if (!book?.days) return undefined;
+  const id = getEmployeeWorklogId(employee);
+  const recent = authState.visibleWorklogEmployeeRecords?.get(date);
+  if (recent?.checkedAt >= (book.asOf || book.started) && recent.syncedLogIds?.has(id)) return undefined;
+  return book.days.get(date)?.get(id)?.employeeLog;
+}
+function loadPeriodBook(month) {
+  const key = periodBookKey(month);
+  if (!key || !supabaseClient || !/^\d{4}-\d{2}$/.test(month)) return;
+  const previous = periodBooks.get(key);
+  if (previous && (previous.loading || Date.now()-previous.started < 60000)) return previous;
+  const book = {started:Date.now(), loading:true, days:previous?.days, asOf:previous?.asOf};
+  periodBooks.set(key,book);
+  const current = () => periodBooks.get(key) === book && periodBookKey(month) === key;
+  book.ready = (async () => {
+    await ensureWorklogDirectoryRows();
+    if (!current()) return;
+    if (!authState.approvalRowsLoaded) throw Error("directory");
+    const dates = getMonthDateKeys(month);
+    const grouped = new Map(dates.map(date=>[date,[]]));
+    const columns = "user_id,log_date,updated_at,profile:state->profile,ownerEmployeeId:state->ownerEmployeeId,ownerWorklogVersion:state->ownerWorklogVersion,ownerWorklog:state->ownerWorklog,employeeLogs:state->employeeLogs";
+    for (let offset=0; ; offset+=100) {
+      const {data,error} = await supabaseClient.from("worklog_states").select(columns)
+        .neq("user_id",authState.user.id).gte("log_date",dates[0]).lte("log_date",dates.at(-1))
+        .order("log_date").order("user_id").order("id").range(offset,offset+99);
+      if (!current()) return;
+      if (error || !Array.isArray(data)) throw Error("period");
+      for (const row of data) {
+        if ((!row.ownerWorklog && !row.employeeLogs) || !row.profile || row.user_id===authState.user.id) continue;
+        grouped.get(row.log_date)?.push({user_id:row.user_id,updated_at:row.updated_at,state:row});
+      }
+      if (data.length<100) break;
+    }
+    book.days = new Map([...grouped].map(([day,rows])=>[day,selectVisibleLogs(rows,day)]));
+    book.asOf = book.started;
+  })().catch(()=>{book.failed=true;}).finally(()=>{
+    book.loading=false;
+    if (!current()) return;
+    if (activeView==="fitness-log" && !getActiveDateKey().startsWith(month)) {
+      if (state.fitnessCalendarMode==="week") renderFitnessCalendarMode();
+      return;
+    }
+    if (!getActiveDateKey().startsWith(month)) return;
+    if (activeView==="attendance") renderAttendance();
+    if (activeView==="fitness-log") {
+      const notice=document.getElementById("fitnessPeriodNotice");
+      notice.textContent=periodMessage(book);
+      notice.hidden=!notice.textContent;
+      renderFitnessCalendarMode();
+      renderFitnessCenterDaily();
+      if (document.getElementById("fitnessReportSheet")?.classList.contains("is-open")) refreshOpenFitnessReport();
+    }
+  });
+  return book;
+}
+function periodMessage(book) {
+  return book?.loading && !book.days ? "월별 기록 확인 중…" : book?.failed ? "월별 조회 실패 · 월 누계는 확인이 필요합니다. 잠시 후 다시 열어 주세요." : "";
+}
+
 function getFitnessCalendarEntries(page, dateKey) {
   const pages = getFitnessLogPages();
   const people = page?.type === "center"
     ? pages.filter((item) => item.type === "employee").map((item) => item.employee)
     : [page?.employee].filter(Boolean);
   return people.flatMap((employee) => {
-    const log = getStoredEmployeeLogForWeek(employee, dateKey);
-    return getWeekScheduleSummary(log || {}).map(({ time, item }) => ({
+    const log = periodLog(employee,dateKey) || getStoredEmployeeLogForWeek(employee, dateKey);
+    return getWeekScheduleSummary(log || {}, Infinity).map(({ time, item }) => ({
       employee,
       time,
       text: formatScheduleItemInline(item).replace(/^\([^)]+\)\s*/, ""),
@@ -15918,8 +16062,14 @@ function renderFitnessCalendarMode(page = getCurrentFitnessLogPage()) {
     return;
   }
   const dates = getFitnessCalendarDateKeys(mode);
+  const books = [...new Set(dates.filter(Boolean).map(d=>d.slice(0,7)))].map(loadPeriodBook);
+  const message = books.map(periodMessage).find(Boolean);
   const scope = page?.type === "center" ? "센터 전체" : getEmployeeAdminLabel(page?.employee || {});
   board.hidden = false;
+  if (message) {
+    board.textContent = message;
+    return;
+  }
   board.innerHTML = `
     <header class="fitness-calendar-heading">
       <div><span>${mode === "week" ? "WEEKLY FITNESS PLAN" : "MONTHLY FITNESS PLAN"}</span><strong>${escapeHtml(scope)} ${mode === "week" ? "주간" : "월간"} 일정</strong></div>
@@ -16754,6 +16904,8 @@ function renderFitnessPersonalMonthSummary(page = getCurrentFitnessLogPage(), is
 }
 
 function getFitnessEmployeeLogForDate(employee = {}, dateKey = getActiveDateKey()) {
+  const summary = periodLog(employee,dateKey);
+  if (summary) return alignFitnessEmployeeLogToRoster(cloneWorklogLogForAudit(summary), employee, dateKey);
   const logsByEmployee = state.employeeLogs?.[dateKey] || {};
   const ids = getFitnessEmployeeLogCandidateIds(employee);
   const candidateLogs = ids.map((id) => logsByEmployee[id]).filter(Boolean);
@@ -19052,7 +19204,7 @@ function getWeekShiftSummary(employee = {}, dateKey = getActiveDateKey(), log = 
   return `근무 · ${hours || "시간 미정"}`;
 }
 
-function getWeekScheduleSummary(log = {}) {
+function getWeekScheduleSummary(log = {}, limit = 6) {
   const rows = (log?.schedule || [])
     .flatMap((entry) => {
       const items = normalizeScheduleEntryItems(entry)
@@ -19061,7 +19213,7 @@ function getWeekScheduleSummary(log = {}) {
       return items.length ? items : [];
     })
     .sort((left, right) => timeToMinutes(left.time) - timeToMinutes(right.time));
-  return rows.slice(0, 6);
+  return rows.slice(0, limit);
 }
 
 function getWeekCommonItemsForWorklog(employee = getSelectedEmployee(), dateKey = getActiveDateKey()) {
@@ -22907,6 +23059,12 @@ function renderWorkHistorySummary() {
   if (!node) return;
   const employeeId = getOwnLaborEmployeeId();
   const employee = getOwnLaborEmployee();
+  const monthBook = activeView==="attendance" && loadPeriodBook(getActiveDateKey().slice(0,7));
+  const message = periodMessage(monthBook);
+  if (message) {
+    node.textContent=message;
+    return;
+  }
   const log = getEmployeeLogForDate(employeeId);
   const labor = buildMonthlyLaborSummary(employeeId, employee);
   const ledger = buildLaborCostLedger(labor, employee);
@@ -23294,7 +23452,8 @@ function buildMonthlyLaborSummary(employeeId, employee, monthPrefix = getActiveD
   getMonthDateKeys(monthPrefix).forEach((dateKey) => {
     const logsByEmployee = state.employeeLogs?.[dateKey] || {};
     if (!dateKey.startsWith(monthPrefix)) return;
-    const dayLog = logsByEmployee?.[employeeId];
+    const persisted = periodLog(employee,dateKey);
+    const dayLog = persisted ? cloneWorklogLogForAudit(persisted) : logsByEmployee?.[employeeId];
     const approvedLeave = getApprovedLeaveForDate(employeeId, dateKey);
     const approvedLeaveType = approvedLeave ? getLaborLeaveType(approvedLeave.leaveType) : null;
     const scheduledWorkHours = getOverviewScheduledWorkHours(employee, dateKey, dayLog || {});
@@ -31245,6 +31404,9 @@ function getFitnessSheetCss() {
   .center-playbook .cp-step {display:grid;grid-template-columns:208px 1fr;gap:10px;margin:12px 0}
   .center-playbook > footer {margin-top:22px;font-size:19px;padding:17px;background:#143d32;color:white;text-align:center}
   .report-extra {margin-top:20px}
+  .report-extra .fitness-paper-schedule td {font-size:16px;line-height:1.22;padding:3px 5px;height:auto}
+  .report-extra .fitness-paper-schedule :is(td,th):first-child {width:112px}
+  .report-extra .fitness-paper-schedule :is(td,th):last-child {width:100px}
   .report-extra .revenue-report-summary :is(th,td,div) {font-size:18px!important}
   .report-extra .revenue-report-summary > div {grid-template-columns:110px 1fr!important}
   .report-extra .revenue-report-summary h3 {font-size:24px!important}
@@ -31291,15 +31453,9 @@ function layoutFitnessSheets(container) {
       const section = journal.querySelector(selector)?.closest("section");
       if (section) extra.prepend(section);
     }
-    // Exception for unusually long multiline entries after all other sections moved.
-    if (journal.scrollHeight > 2040 && rows.rows.length > 1) {
-      const rest = rows.closest("section").cloneNode(true);
-      rest.querySelector("h3").textContent += " · 계속";
-      const tail = rest.querySelector("tbody");
-      tail.replaceChildren();
-      while (journal.scrollHeight > limit && rows.rows.length > 1) tail.prepend(rows.lastElementChild);
-      extra.prepend(rest);
-    }
+    // Keep every time row together. Only an exceptionally long narrative
+    // needs a separate full-width schedule sheet.
+    if (journal.scrollHeight > 1920) extra.prepend(rows.closest("section"));
   }
   if (journal.scrollHeight > 1920) {
     const ledger = journal.querySelector(".fitness-paper-contract-customer-table");
@@ -31316,14 +31472,14 @@ function layoutFitnessSheets(container) {
     while (page.scrollHeight > 2040) {
       const content = page.querySelector(".report-extra");
       const table = content.querySelector(".fitness-paper-schedule tbody");
-      if (content.children.length < 2 && (!table || table.rows.length < 2)) break;
+      if (content.children.length < 2 && (!table || table.rows.length < 2 || page.scrollHeight <= 2187)) break;
       const next = page.cloneNode(true);
       const target = next.querySelector(".report-extra");
       target.replaceChildren();
       next.querySelector(".detail-head small").textContent = "BEYOND FITNESS　/　" + String(pages.length + 1).padStart(2, "0");
       page.after(next);
       while (page.scrollHeight > limit && content.children.length > 1) target.prepend(content.lastElementChild);
-      if (page.scrollHeight > 2040 && table && content.contains(table) && table.rows.length > 1) {
+      if (page.scrollHeight > 2187 && table && content.contains(table) && table.rows.length > 1) {
         const more = table.closest("section").cloneNode(true);
         const tail = more.querySelector("tbody");
         tail.replaceChildren();

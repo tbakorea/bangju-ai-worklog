@@ -70,10 +70,13 @@ async function run(engine, width) {
               {},
               {
                 get(_, k) {
-                  if (k === "then") return (resolve) => resolve({ data: [] });
+                  if (k === "insert") return (row) => { window.inserts.push(row); return q; };
+                  if (k === "range") return async () => ({data:window.periodRows||[]});
+                  if (k === "then") return (resolve) => resolve({ data: window.existing || [] });
                   if (k === "maybeSingle" || k === "single")
                     return async () => ({
-                      data: table === "profiles" ? profile : null,
+                      data: table === "profiles" ? profile : window.insertResult || null,
+                      error: window.insertError,
                     });
                   return () => q;
                 },
@@ -179,6 +182,77 @@ async function run(engine, width) {
     assert.deepEqual(dates, [29, 28, 27, 28, 29].map(day => "2026-12-" + day));
     await p.waitForTimeout(350);
     assert.equal(await p.evaluate(() => getActiveDateKey()), dates[0]);
+    const period = await p.evaluate(async () => {
+      const day = "2026-12-28";
+      const roster = ["센터장","트레이너"].map((role,i)=>({
+        id:"qa"+i,role,org:"비욘드 피트니스",workplace:"비욘드 피트니스",
+        email:i?"trainer@example.invalid":activeFitnessManagerEmail,
+        name:i?"황보동미":"박주홍",approval_status:"approved",worklog_status:"active",
+      }));
+      authState.approvalRowsLoaded=true;
+      authState.approvalRows=roster;
+      window.periodRows=roster.map((profile,i)=>{
+        const id=i?"fitness-trainer-1":"beyond-fitness-manager";
+        const fitnessOps=i?{ptRegular:"3",ptFree:"1",contractOther:"1"}:{ptRegular:"4",outbound:"23",consultation:"2"};
+        return {profile,user_id:profile.id,log_date:day,ownerEmployeeId:id,ownerWorklogVersion:2,
+          updated_at:day+"T11:00:00Z",ownerWorklog:{employeeId:id,clockIn:"06:00",clockOut:"24:00",
+            schedule:Array.from({length:12},(_,j)=>({time:String(j+6).padStart(2,"0")+":00",items:[{type:"유료PT",text:"가상 수업"}]})),
+            fitnessOps,fitnessOpsManual:Object.fromEntries(Object.keys(fitnessOps).map(k=>[k,true]))}};
+      });
+      periodBooks.clear();
+      await loadPeriodBook("2026-12").ready;
+      const entries=getFitnessReportLogEntries(day,true);
+      const {rows}=summarizeFitnessReportRows(entries,day,true);
+      const manager=entries.find(e=>e.employee.role==="센터장")?.employee;
+      const count=getFitnessCalendarEntries({employee:manager},day).length;
+      const result=rows.map(r=>[r.name,r.ptRegular,r.ptFree,r.outbound,r.contractOther]);
+      const old=loadPeriodBook("2026-12");
+      old.started-=61000;
+      const fresh=loadPeriodBook("2026-12");
+      const stable=fresh!==old && !periodMessage(fresh) && getFitnessCalendarEntries({employee:manager},day).length===12;
+      await fresh.ready;
+      return {result,count,stable};
+    });
+    assert(period.stable);
+    assert.equal(period.count,12);
+    assert.deepEqual(period.result.filter(r=>r[0]==="황보나린"),[["황보나린",3,1,0,1]]);
+    assert.deepEqual(period.result.filter(r=>r[0]==="박주홍"),[["박주홍",4,0,23,0]]);
+    const recovery = await p.evaluate(async () => {
+      const sample=window.periodRows[0];
+      const employeeId=sample.ownerEmployeeId;
+      const userId=sample.user_id;
+      authState.user={id:userId,email:sample.profile.email};
+      state.profile={...sample.profile,authUserId:userId,approvalStatus:"approved"};
+      const isolated=!periodLog({id:employeeId},sample.log_date);
+      const savedAt=new Date().toISOString();
+      const draft={employeeId,userId,dateKey:sample.log_date,savedAt,log:{...sample.ownerWorklog,updatedAt:savedAt}};
+      const save=d=>writeInputDraftStore({[getInputDraftScopeKey(d)]:d});
+      window.inserts=[];
+      window.confirm=()=>true;
+      save({...draft,userId:"other"});
+      await checkFitnessDrafts();
+      save({...draft,dateKey:"2026-12-23"});
+      await checkFitnessDrafts();
+      save(draft);
+      window.existing=[{id:"original"}];
+      await checkFitnessDrafts();
+      window.existing=[];
+      window.confirm=()=>false;
+      await checkFitnessDrafts();
+      const blocked=window.inserts.length;
+      window.confirm=()=>true;
+      window.insertError={code:"23505"};
+      await checkFitnessDrafts();
+      const kept=!!readInputDraft({employeeId,dateKey:sample.log_date});
+      window.inserts=[];
+      window.insertError=null;
+      window.insertResult={id:"saved",updated_at:savedAt};
+      await checkFitnessDrafts();
+      await checkFitnessDrafts();
+      const boundary=["23:59:59","00:00:00"].map((t,i)=>isWithinWorklogEditWindow("2026-12-27",new Date("2026-12-"+(29+i)+"T"+t+"+09:00")));
+      return {isolated,blocked,kept,boundary,dates:window.inserts.map(x=>x.log_date)};
+    });
+    assert.deepEqual(recovery,{isolated:true,blocked:0,kept:true,boundary:[true,false],dates:["2026-12-28"]});
     assert.deepEqual(errors, []);
     console.log(engine.name(), width, "passed");
   } finally {

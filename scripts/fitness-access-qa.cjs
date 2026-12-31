@@ -170,7 +170,7 @@ async function run(engine, width, trainer = false) {
           }
           if (count === 24) {
             const saved = [...root.querySelectorAll(".fitness-paper-schedule tbody tr")].map(row => row.cells[1].textContent).filter(Boolean);
-            if (saved.length !== count || model.schedule.some(item => !saved.includes(item.text)) ||
+            if (root.querySelectorAll(".fitness-paper-schedule").length !== 1 || saved.length !== count || model.schedule.some(item => !saved.includes(item.text)) ||
                 pages.some(page => fitnessSheetScale(page) < 0.8)) throw Error("long schedule overflow");
           } else if (!rows || model.schedule.some(item => !rows.textContent.includes(item.text)) ||
               root.querySelectorAll(".fitness-paper-schedule").length !== 1 ||
