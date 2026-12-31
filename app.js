@@ -6001,15 +6001,16 @@ function getOverviewSiteSummary(group, dateKey) {
   const employeeCount = entries.length;
   const logs = entries.map(({ employeeId }) => state.employeeLogs?.[dateKey]?.[employeeId]).filter(Boolean);
   const worklogCount = logs.filter(hasOverviewWorklogRecord).length;
+  const shifts = ShiftReports.site(entries,dateKey);
   const attendanceSignals = logs.filter((log) => /결석|지각|조퇴|미기록/.test(formatAttendanceSummary(log) || log.attendanceStatus || "")).length;
   if (group.id === "fitness") {
     const paidPt = logs.reduce((sum, log) => {
       const ops = { ...createFitnessOps(), ...(log.fitnessOps || {}) };
       return sum + numberValue(ops.ptRegular) + numberValue(ops.ptOther);
     }, 0);
-    return `직원 ${employeeCount}명 · 일지 ${worklogCount}건 · 유료PT ${paidPt}건`;
+    return `직원 ${employeeCount}명 · 일지 ${worklogCount}건 · 유료PT ${paidPt}건${shifts}`;
   }
-  return `직원 ${employeeCount}명 · 일지 ${worklogCount}건 · 확인 ${attendanceSignals}건`;
+  return `직원 ${employeeCount}명 · 일지 ${worklogCount}건 · 확인 ${attendanceSignals}건${shifts}`;
 }
 
 function getOverviewFitnessOps(log) {
@@ -10707,6 +10708,7 @@ function renderGlobalAttendanceSummary(employee = getAttendanceEmployeeForView()
   const log = getEmployeeLogForDate(employee.id);
   const summary = formatAttendanceSummary(log);
   if (node) node.textContent = summary || "출결 미기록";
+  ShiftReports.buttons(document.getElementById("shiftTimes"),log);
   if (button) {
     const hasRecord = Boolean(log.clockIn || log.clockOut || log.attendanceBreaks?.length);
     button.classList.toggle("is-recorded", hasRecord);
@@ -12723,6 +12725,7 @@ function clearAuthRuntimeState() {
   authState.remoteSnapshotInFlight = new Map();
   authState.remoteSnapshotQueued = new Set();
   authState.remoteSaveAcknowledgedAt = new Map();
+  ShiftReports.clear();
   clearInterval(authState.visibleWorklogsTimer);
   authState.visibleWorklogsTimer = null;
   clearInterval(authState.executiveWorklogTimer);
@@ -12990,6 +12993,7 @@ async function signOutWithSupabase() {
 
 async function applySession(session) {
   if (!session || authState.user?.id !== session.user?.id) {
+    ShiftReports.clear();
     workbaseLive?.clear();
     document.querySelectorAll("[data-workbase-live]").forEach(node => node.remove());
     const preview = document.getElementById("worklogReportPreview");
@@ -13291,6 +13295,16 @@ async function upsertRemoteWorklogSnapshot({ dateKey, organization, snapshot }) 
       .eq("user_id",row.user_id).eq("organization",row.organization).eq("log_date",dateKey);
     const column = "state->ownerWorklog->>representativeRevision";
     update = revision ? update.eq(column,revision) : update.is(column,null);
+    // A second device must not silently erase or replace the first submitted plan.
+    for (const [path,stamp] of [
+      ["state->ownerWorklog->shiftPlan->>submittedAt",snapshot.ownerWorklog?.shiftPlan?.submittedAt],
+      ["state->ownerWorklog->>shiftClosedAt",snapshot.ownerWorklog?.shiftClosedAt],
+    ]) {
+      if (!stamp) update=update.is(path,null);
+      else if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(stamp))
+        update=update.or(path+'.is.null,'+path+'.eq."'+stamp+'"');
+      else return {ok:false,conflict:true};
+    }
     const result = await update.select("id").maybeSingle();
     if (result.error || result.data?.id) return {ok:!result.error,error:result.error,savedAt};
     if (authState.user?.id !== row.user_id || revision) return {ok:false,conflict:true};
@@ -13394,7 +13408,12 @@ async function saveRemoteSnapshot(dateKey = getActiveDateKey()) {
         authState.remoteSnapshotQueued.delete(key);
         queueRemoteSnapshotForRetry(key, snapshot, result.conflict);
         if (deniedWorklogSave(result.error)) blockWorklogSession(archiveAccessNotice);
-        else if (result.conflict) renderAuthStatus("원본이 정정되었습니다. 입력 내용을 복사한 뒤 새로고침해 확인해주세요.");
+        else if (result.conflict) {
+          renderAuthStatus("원본 변경 · 이전 입력은 기기에 보관했습니다. 새로고침해 확인해주세요.");
+          // Do not retry stale content. Refresh the owning row so its immutable
+          // plan and closing stamp are available to the next explicit edit.
+          if (key===getActiveDateKey() && viewer===authState.user?.id) await loadRemoteWorklogForActiveDate();
+        }
         else renderAuthStatus("서버 저장 대기 중입니다. 연결과 계정 권한을 확인해주세요.");
         return false;
       }
@@ -14429,7 +14448,11 @@ function mergeOwnRemoteEmployeeLogs(remoteEmployeeLogs = {}) {
       const latestCorrection = remoteLog?.representativeRevision
         && remoteLog.representativeRevision !== localLog?.representativeRevision
         && (remoteLog.representativeEdits?.at(-1)?.at || "") > (localLog?.representativeEdits?.at(-1)?.at || "");
-      if (keepLocal && !latestCorrection) return;
+      if (keepLocal && !latestCorrection) {
+        if (remoteLog.shiftPlan?.submittedAt) localLog.shiftPlan=cloneWorklogLogForAudit(remoteLog.shiftPlan);
+        if (remoteLog.shiftClosedAt) localLog.shiftClosedAt=remoteLog.shiftClosedAt;
+        return;
+      }
       state.employeeLogs[dateKey][targetEmployeeId] = {
         ...cloneWorklogLogForAudit(remoteLog),
         employeeId: targetEmployeeId,
@@ -21644,6 +21667,7 @@ function openAttendancePopover(action = attendancePopoverAction) {
     return;
   }
   setupAttendancePopover();
+  renderGlobalAttendanceSummary();
   closeMainMenuPopover();
   attendancePopoverAction = attendanceActions.includes(action) ? action : "출근";
   const popover = document.getElementById("attendancePopover");
@@ -21720,7 +21744,8 @@ function applyAttendancePopoverSelection() {
   saveState();
   renderAll();
   closeAttendancePopover();
-  showAppToast(`${attendancePopoverAction} ${primary} 기록`);
+  document.getElementById("appToast")?.classList.remove("is-visible");
+  if (!ShiftReports.afterTime(attendancePopoverAction)) showAppToast(`${attendancePopoverAction} ${primary} 기록`);
 }
 
 function getNextAttendanceAction(log = getSelectedLog()) {
@@ -21761,6 +21786,7 @@ function applyAttendanceCycle() {
   renderClockPanel();
   renderTodayContext();
   renderReport();
+  ShiftReports.afterTime(action);
 }
 
 function getAttendanceStatusForLog(employee, log = getEmployeeLogForDate(employee.id), dateKey = getActiveDateKey(), now = new Date()) {
@@ -27042,22 +27068,26 @@ function submitWorklogReport(employeeId = "", dateKey = getActiveDateKey()) {
     showAppToast("본인 업무일지만 제출할 수 있습니다");
     return;
   }
-  if (!hasSubmittableWorklogContent(log)) {
-    showAppToast("업무기록을 먼저 작성한 뒤 제출하세요");
+  if (!log.clockOut) {
+    showAppToast("퇴근 시간을 먼저 기록해 주세요.");
     return;
   }
   state.worklogReportSubmissions ||= {};
+  const original = getEmployeeLogForDate(employeeId,dateKey);
+  if (original.shiftClosedAt || getWorklogReportSubmission(employeeId,dateKey)?.submittedAt) return;
+  original.shiftClosedAt = new Date().toISOString();
   state.worklogReportSubmissions[getWorklogReportSubmissionKey(employeeId, dateKey)] = {
     status: "submitted",
     dateKey,
     employeeId,
     submittedBy: getEmployeeAdminLabel(employee),
     submittedById: employeeId,
-    submittedAt: new Date().toISOString(),
+    submittedAt: original.shiftClosedAt,
   };
   saveState();
+  if (dateKey !== getActiveDateKey()) scheduleRemoteSave(500,dateKey);
   renderReportArchive();
-  showAppToast("오늘 업무일지를 제출했습니다");
+  showAppToast("퇴근보고를 기록했습니다. 동기화 상태를 확인하세요.");
 }
 
 function formatWorklogSubmissionStatus(employeeId = "", dateKey = getActiveDateKey()) {
@@ -27077,7 +27107,7 @@ function buildEmployeeArchiveReport(employee, dateKey) {
   const isFitness = getReportArchiveSiteId(employee) === "fitness";
   const fitnessLines = isFitness ? formatFitnessOpsReport(log.fitnessOps) : [];
   const title = isFitness ? `${getEmployeeAdminLabel(employee)} 직원 업무일지 보고서` : `${getEmployeeAdminLabel(employee)} 개인 업무보고서`;
-  const submitted = getWorklogReportSubmission(employee.id, dateKey);
+  const submitted = getWorklogReportSubmission(employee.id, dateKey) || (log.shiftClosedAt ? {submittedAt:log.shiftClosedAt} : null);
   const html = isFitness
     ? renderFitnessReportTemplate(buildFitnessReportModel({ employee, dateKey, isCenter: false, log }))
     : renderWorklogDailyReportTemplate(buildWorklogDailyReportModel({ employee, dateKey, log }));
@@ -27092,7 +27122,8 @@ function buildEmployeeArchiveReport(employee, dateKey) {
     countLabel: `${tasks.length}/${entries.length}`,
     empty: !tasks.length && !entries.length && !reportText,
     submitted,
-    canSubmit: canSubmitWorklogReport(employee.id),
+    morningStatus: ShiftReports.status(log,dateKey),
+    canSubmit: canSubmitWorklogReport(employee.id) && Boolean(log.clockOut),
     html,
     kindLabel: isFitness ? "직원 업무일지" : "개인 업무보고",
     text: [
@@ -27277,7 +27308,7 @@ function renderReportArchive() {
     return;
   }
   const submissionStatus = selected.kind === "employee"
-    ? formatWorklogSubmissionStatus(selected.employeeId, settings.dateKey)
+    ? [selected.morningStatus, "퇴근보고 "+(selected.submitted?.submittedAt ? "제출 완료" : "미제출")].join(" · ")
     : "";
   const canSubmit = selected.kind === "employee" && selected.canSubmit && !selected.submitted?.submittedAt;
   const canConfirmCenter = selected.kind === "site" && selected.siteId === "fitness" && canConfirmFitnessCenterReport(settings.dateKey);
@@ -27292,7 +27323,7 @@ function renderReportArchive() {
         <strong>${escapeHtml(selected.title)}</strong>
         ${statusLabel ? `<em>${escapeHtml(statusLabel)}</em>` : ""}
       </div>
-      ${canSubmit ? `<button type="button" data-report-submit-worklog="${escapeHtml(selected.employeeId)}">업무일지 제출</button>` : ""}
+      ${canSubmit ? `<button type="button" data-report-submit-worklog="${escapeHtml(selected.employeeId)}">퇴근보고 제출</button>` : ""}
       ${selected.submitted?.submittedAt ? `<b>제출 완료</b>` : ""}
       ${canConfirmCenter ? `<button type="button" data-report-confirm-center>${centerRecord?.confirmedAt ? "확정 취소" : "센터 보고 확정"}</button>` : ""}
       ${selected.kind === "labor" ? `<button type="button" data-report-open-labor="${escapeAttr(selected.employeeId)}">노무 원장 열기</button>` : ""}
@@ -28858,6 +28889,7 @@ function openWorklogReportSheet() {
   const subtitle = document.getElementById("worklogReportSubtitle");
   if (!backdrop || !sheet) return;
   const model = buildWorklogDailyReportModel();
+  ShiftReports.decorate(sheet,model.employee);
   activeWorklogReportAiKey = model.aiKey;
   if (subtitle) subtitle.textContent = `${formatKoreanDate(getActiveDateKey())} · ${getEmployeeAdminLabel(getSelectedEmployee())}`;
   document.getElementById("worklogReportPreview").innerHTML = renderWorklogDailyReportTemplate(model);
@@ -30449,6 +30481,7 @@ function openFitnessReportSheet() {
   const subtitle = document.getElementById("fitnessReportSubtitle");
   if (!backdrop || !sheet || !preview) return;
   const model = buildFitnessReportModel();
+  ShiftReports.decorate(sheet,model.employee,model.isCenter);
   activeFitnessReportAiKey = model.aiKey;
   if (subtitle) subtitle.textContent = `${formatKoreanDate(getActiveDateKey())} 보고서`;
   preview.scrollTop = 0;
