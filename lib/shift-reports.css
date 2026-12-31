@@ -37,3 +37,18 @@
 #attendancePopover #shiftTimes button {min-height:36px;width:auto;padding:4px 8px;background:#eaf3ee;color:#145945;border-radius:9px}
 /* Keep fixed diary controls underneath the modal, including on iOS. */
 body:has(:is(#fitnessReportSheet,#worklogReportSheet).is-open) :is(.section-menu-dock,.worklog-save-status,#fitnessIdentityBadge,.worklog-person-chip) {visibility:hidden!important;pointer-events:none!important}
+
+/* Keep the close control next to the title and reserve one row for shift actions. */
+#fitnessReportSheet > header {align-items:flex-start;gap:10px}
+#fitnessReportSheet > header > div {flex:1;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
+#fitnessReportSheet > header > div > strong {font-size:20px;line-height:1.3}
+#fitnessReportSheet > header > div > span {font-size:14px;margin:0}
+#fitnessReportSheet > header > div > small {flex-basis:100%;white-space:normal;margin:0}
+#fitnessReportSheet > header .shift-tools {flex-basis:100%;gap:8px}
+#fitnessReportSheet > header .shift-tools :is(button,b) {flex:1;min-width:0;width:auto;min-height:44px;height:auto;display:grid;place-items:center;text-align:center;font-size:14px;line-height:1.3;padding:6px;box-sizing:border-box;border-radius:12px}
+#fitnessReportSheet > header .shift-tools button:disabled {opacity:1;color:#456158;background:#edf1ef;border:1px solid #cedbd5}
+#fitnessReportSheet > header .shift-tools small {white-space:normal}
+#fitnessReportSheet > header #fitnessReportCloseButton {flex:none;width:44px;height:44px;min-height:44px}
+#fitnessCoachingFollowup summary::after {content:"열기 ＋";font-size:13px;color:#155441;font-weight:700}
+#fitnessCoachingFollowup details[open] summary::after {content:"접기 −"}
+#fitnessCoachingFollowup summary small {display:none}

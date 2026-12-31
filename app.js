@@ -1610,9 +1610,17 @@ function saveExecutiveWorklogTaskRemoval(changedDateKeys = []) {
 function removeExecutiveWorklogTaskRef(ref = {}, currentLog = getExecutiveWorklog()) {
   if (!ref?.task) return { ok: false, reason: "missing-task" };
   const activeDateKey = getActiveDateKey();
-  const targetLog = ref.log || currentLog;
-  const targetDateKey = String(ref.sourceDateKey || targetLog?.dateKey || activeDateKey);
+  // Normalizing the diary can replace the object held by the rendered row.
+  // Resolve its stable ID against the current ledger before hiding any ancestors.
+  const targetDateKey = String(ref.sourceDateKey || ref.log?.dateKey || activeDateKey);
+  const targetLog = state.executiveWorklogs?.[targetDateKey];
+  if (!targetLog || (currentLog?.dateKey && currentLog.dateKey !== activeDateKey)) return { ok:false, reason:"stale-row" };
+  const taskId = String(ref.task.id || "").trim();
+  if (!taskId || targetLog.tasks?.filter(item => String(item?.id || "").trim() === taskId).length !== 1)
+    return { ok:false, reason:"stale-row" };
   const targetIndex = getExecutiveWorklogTaskIndex(targetLog, ref.task, ref.index);
+  if (targetIndex < 0) return { ok:false, reason:"stale-row" };
+  ref = { ...ref, log:targetLog, task:targetLog.tasks[targetIndex], index:targetIndex };
   const isMaterializedCarryover = Boolean(
     ref.isCarryover
     || ref.isPostponedFromOtherDate
@@ -1627,7 +1635,6 @@ function removeExecutiveWorklogTaskRef(ref = {}, currentLog = getExecutiveWorklo
   // source marker is the deletion.  A materialized fork does have a row here,
   // so clear that exact row too; never fall back to a rendered index.
   if (targetDateKey === activeDateKey) {
-    if (targetIndex < 0) return { ok: false, reason: "stale-row" };
     const removedTask = targetLog.tasks[targetIndex];
     removeExecutivePostponedTaskOccurrence(removedTask.postponeId);
     removeExecutiveTaskLinkedSchedule(removedTask, targetLog);
@@ -28488,7 +28495,9 @@ function renderCoachingFollowup(scope = "worklog", suppliedModel = null) {
   const dueDate = record?.due_date || getDefaultCoachingFollowupDueDate(context.model.dateKey);
   const status = record?.status || (coachingFollowupResponseMeta[responseCode]?.status || "in_progress");
   const result = record?.followup_result || "unchecked";
-  const shouldOpen = context.canEdit || ["overdue", "support", "recurring"].includes(display.key);
+  const shouldOpen = (scope === "fitness"
+    ? host.querySelector("details")?.open || host.dataset.feedbackDirty === "true"
+    : context.canEdit) || ["overdue", "support", "recurring"].includes(display.key);
   host.innerHTML = `
     <details class="coaching-followup-card is-${escapeAttr(display.key)}" ${shouldOpen ? "open" : ""}>
       <summary>
@@ -29329,7 +29338,9 @@ function getFitnessReportSourceNote(model = {}) {
 
 function getFitnessReportIssueRowsHtml(model = {}) {
   const sourceRows = model.issueRows || [];
-  const rows = padFitnessReportRecordRows(sourceRows, Math.max(3, sourceRows.length));
+  const notes = sourceRows.filter(row => String(row || "").trim());
+  const rows = model.isCenter ? padFitnessReportRecordRows(sourceRows, Math.max(3, sourceRows.length))
+    : notes.length ? notes : ["등록된 인수인계 사항 없음"];
   return `
     <h3>${escapeHtml(getFitnessReportIssueTitle(model))}</h3>
     <small>${escapeHtml(getFitnessReportSourceNote(model))}</small>
@@ -30010,6 +30021,7 @@ function buildFitnessReportModel(options = {}) {
     schedule: entries.map((entry) => ({
       time: entry.time,
       text: getScheduleEntryText(entry),
+      categories: normalizeScheduleEntryItems(entry).filter(item => String(item.text || "").trim() && allScheduleTypeOptions.includes(item.type)).map(item => item.type),
     })),
     kpis: [
       ["유료PT", `${classStats.paid.today}/${classStats.paid.month}`],
@@ -30223,7 +30235,7 @@ function renderFitnessReportOperatingBriefHtml(model = {}) {
   return `
     <section class="fitness-paper-operating-brief" data-report-operating-brief>
       <header>
-        <div><small>DAILY LOG</small><h3>오늘의 업무 기록</h3></div>
+        <div><h3>오늘의 업무 기록</h3></div>
         <span>당일 기준</span>
         ${brief.canOpenMissions ? `<button type="button" class="fitness-paper-live-action" data-fitness-report-guidance-open>${escapeHtml(brief.actionLabel)}</button>` : ""}
       </header>
@@ -30396,9 +30408,12 @@ function renderFitnessReportTemplate(model = buildFitnessReportModel()) {
 }
 
 function renderFitnessJournal(model) {
-  const scheduleRows = getFitnessReportScheduleRows(model.schedule);
-  const taskRows = model.topTasks.map((task, index) => `<p><b>${index + 1}</b><span>${escapeHtml(task || "")}</span></p>`).join("");
-  const tomorrowRows = model.tomorrowTasks.map((task, index) => `<p><b>${index + 1}</b><span>${escapeHtml(task || "")}</span></p>`).join("");
+  const timeline = getFitnessReportScheduleRows(model.schedule);
+  const scheduleRows = timeline.some(row => row.text) ? timeline.filter(row => row.text) : timeline;
+  const taskList = tasks => tasks.filter(task => String(task || "").trim())
+    .map((task, index) => `<p><b>${index + 1}</b><span>${escapeHtml(task)}</span></p>`).join("");
+  const taskRows = taskList(model.topTasks);
+  const tomorrowRows = taskList(model.tomorrowTasks);
   const approvalCells = model.approvalColumns.map((label) => `<th>${escapeHtml(label)}</th>`).join("");
   const approvalBlanks = model.approvalColumns.map((label) => `<td>${label === "센터장" && model.confirmation?.confirmedAt ? "확정" : ""}</td>`).join("");
   const centerAttendancePtRows = model.staffRows.map((row) => `
@@ -30442,7 +30457,7 @@ function renderFitnessJournal(model) {
       <div class="page-band"><span>BEYOND FITNESS　/　01</span><b>업무일지</b></div>
       <header class="fitness-paper-top">
         <div>
-          <strong>${escapeHtml(model.title)}</strong>
+          <strong>${escapeHtml(model.isCenter ? model.title : model.title.replace(/^<\s*|\s*>$/g, ""))}</strong>
           <span class="fitness-paper-owner"><small>담당자</small><b>${escapeHtml(model.writer)}</b><em>${escapeHtml(model.role)}</em></span>
         </div>
         <dl>
@@ -30471,14 +30486,14 @@ function renderFitnessJournal(model) {
       ` : ""}
 
       ${!model.isCenter ? `
-        <section class="fitness-paper-summary">
+        <section class="fitness-paper-summary${taskRows && tomorrowRows ? "" : " compact-plan"}">
           <div class="fitness-paper-tasks">
             <h3>금일 주요업무</h3>
-            ${taskRows}
+            ${taskRows || '<span class="plan-empty">등록된 업무 없음</span>'}
           </div>
           <div class="fitness-paper-tasks">
             <h3>명일 예정업무</h3>
-            ${tomorrowRows}
+            ${tomorrowRows || '<span class="plan-empty">등록된 예정 업무 없음</span>'}
           </div>
         </section>
       ` : ""}
@@ -30512,10 +30527,15 @@ function renderFitnessJournal(model) {
       ` : ""}
 
       ${!model.isCenter ? `
-        <section class="fitness-paper-summary">
-          <div class="fitness-paper-kpi" aria-label="개인 실적 당일 월누계">
-            <header><h3>개인 실적</h3><span>당일/월누계</span></header>
-            ${model.kpis.map(([label, value]) => `<div><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join("")}
+        <section class="fitness-paper-summary performance">
+          <div class="fitness-paper-kpi">
+            <table aria-label="개인 실적 당일 월누계">
+              <thead><tr><th scope="col">개인 실적</th><th scope="col">당일</th><th scope="col">월누계</th></tr></thead>
+              <tbody>${model.kpis.map(([label, value]) => {
+                const [day, month] = String(value).split("/");
+                return `<tr><th scope="row">${escapeHtml(label)}</th><td>${escapeHtml(day || "—")}</td><td>${escapeHtml(month || "—")}</td></tr>`;
+              }).join("")}</tbody>
+            </table>
           </div>
           ${renderFitnessReportOperatingBriefHtml(model)}
         </section>
@@ -30526,7 +30546,7 @@ function renderFitnessJournal(model) {
         <table>
           <thead><tr><th>업무시간</th><th>세부업무내용</th><th>분류</th></tr></thead>
           <tbody>
-            ${scheduleRows.map((entry) => `<tr><td>${escapeHtml(entry.time)}</td><td>${escapeHtml(entry.text || "")}</td><td>${escapeHtml(inferScheduleType(entry.text || ""))}</td></tr>`).join("")}
+            ${scheduleRows.map((entry) => `<tr><td>${escapeHtml(entry.time)}</td><td>${escapeHtml(entry.text || "")}</td><td>${escapeHtml(entry.category)}</td></tr>`).join("")}
           </tbody>
         </table>
       </section>` : ""}
@@ -30547,11 +30567,15 @@ function getFitnessReportScheduleRows(schedule = []) {
     if (!entry.text) continue;
     const time = entry.time || "시간 미지정";
     if (!filled.has(time)) filled.set(time, []);
-    filled.get(time).push(entry.text);
+    filled.get(time).push(entry);
   }
   const order = t => t === "00:00" ? 1440 : (/^\d{1,2}:\d{2}$/.test(t) ? timeToMinutes(t) : 1441);
   return [...filled].sort(([a],[b]) => order(a) - order(b))
-    .map(([time, entries]) => ({time: formatReportTime(time), text: entries.join(" · ")}));
+    .map(([time, entries]) => {
+      const text = entries.map(entry => entry.text).join(" · ");
+      const types = [...new Set(entries.flatMap(entry => entry.categories || []))];
+      return {time: formatReportTime(time), text, category: types.join(" · ") || inferScheduleType(text)};
+    });
 }
 
 function setFitnessReportAiStatus(stateName = "ready") {
@@ -30647,7 +30671,10 @@ function openFitnessReportSheet() {
   preview.scrollLeft = 0;
   preview.innerHTML = renderFitnessReportTemplate(model);
   const followupHost = document.getElementById("fitnessCoachingFollowup");
-  if (followupHost) followupHost.dataset.feedbackDirty = "false";
+  if (followupHost) {
+    followupHost.dataset.feedbackDirty = "false";
+    followupHost.querySelector("details")?.removeAttribute("open");
+  }
   renderCoachingFollowup("fitness", model);
   updateFitnessReportConfirmButton(model);
   const aiStatus = document.getElementById("fitnessReportAiStatus");
@@ -31118,46 +31145,28 @@ function getFitnessReportExportCss(reportHeight = 1754) {
       font-size: 18px;
       font-weight: 950;
     }
-    .fitness-paper-summary .fitness-paper-kpi {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-    .fitness-paper-summary .fitness-paper-kpi > header {
-      display: flex;
-      grid-column: 1 / -1;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-      border-bottom: 2px solid rgba(18, 59, 45, 0.14);
-      background: rgba(237, 244, 224, 0.72);
-      padding: 10px 14px;
-    }
-    .fitness-paper-summary .fitness-paper-kpi > header h3,
-    .fitness-paper-summary .fitness-paper-kpi > header span {
-      margin: 0;
-      color: #123b2d;
-      font-size: 17px;
-      font-weight: 950;
-    }
-    .fitness-paper-summary .fitness-paper-kpi div {
-      min-height: 82px;
-      border-right: 2px solid rgba(18, 59, 45, 0.12);
-      border-bottom: 2px solid rgba(18, 59, 45, 0.12);
-      padding: 14px;
-    }
-    .fitness-paper-summary .fitness-paper-kpi span {
-      display: block;
-      color: rgba(17, 20, 17, 0.68);
-      font-size: 18px;
-      font-weight: 900;
-    }
-    .fitness-paper-summary .fitness-paper-kpi strong {
-      display: block;
-      margin-top: 4px;
-      color: #111411;
-      font-size: 28px;
-      font-weight: 950;
-    }
+    .fitness-paper-summary.compact-plan {grid-template-columns:1fr;gap:8px}
+    .compact-plan .fitness-paper-tasks:has(.plan-empty) {display:flex;align-items:center;background:#f4f7f5}
+    .compact-plan .fitness-paper-tasks:has(.plan-empty) h3 {background:none;border:0}
+    .plan-empty {font-size:18px;color:#536960;padding:8px 14px}
+    .fitness-paper-summary.performance {grid-template-columns: 2fr 3fr}
+    .performance .fitness-paper-kpi {display:block;min-width:0}
+    .performance .fitness-paper-kpi table {width:100%;height:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+    .performance .fitness-paper-kpi :is(th,td) {border:0;border-bottom:1px solid #c9d8d1;padding:8px 18px;text-align:right;font-size:21px;color:#344d44;background:transparent}
+    .performance .fitness-paper-kpi th:first-child {text-align:left;width:44%}
+    .performance .fitness-paper-kpi tbody td:nth-child(2) {font-size:24px;font-weight:900;color:#005840;background:#edf6f1}
+    .performance .fitness-paper-kpi thead th,.performance .fitness-paper-operating-brief > header {background:#e2eee8;height:52px;color:#133f32;font-weight:850}
+    .performance .fitness-paper-operating-brief > header {grid-template-columns:1fr auto auto;padding:0 16px;box-sizing:border-box}
+    .performance .fitness-paper-operating-brief > header h3 {font-size:21px;margin:0}
+    .performance .fitness-paper-operating-brief > header > span {font-size:17px}
+    .performance .fitness-paper-live-action {font:inherit;font-size:17px;color:#07503e;background:#fff;border:1px solid #7ba696;padding:5px 12px;border-radius:8px}
+    .performance .fitness-paper-brief-kpis {grid-template-columns:repeat(4,minmax(0,1fr))}
+    .performance .fitness-paper-brief-kpis > div {padding:10px;border-right:1px solid #c9d8d1}
+    .performance .fitness-paper-brief-kpis strong {font-size:25px}
+    .performance .fitness-paper-brief-kpis span,.performance .fitness-paper-mission-audit > p > span b {font-size:19px}
+    .performance .fitness-paper-mission-audit > p {font-size:17px;grid-template-columns:84px 1fr auto}
+    .performance .fitness-paper-mission-audit > p.is-empty {grid-template-columns:1fr auto}
+    .performance .fitness-paper-mission-summary {background:#eff4f1}
     .fitness-paper-operating-brief {
       display: grid;
       grid-template-rows: auto auto minmax(0, 1fr) auto;
@@ -31367,6 +31376,7 @@ function getFitnessSheetCss() {
   .fitness-report-page .fitness-paper-center-ops-table td {
     white-space:normal!important;overflow:visible!important;overflow-wrap:anywhere;text-overflow:clip;
   }
+  .fitness-report-page:not(.is-center-report) :is(.fitness-paper-tasks,.fitness-paper-schedule,.handover) h3 {background:#e2eee8;color:#133f32}
   .fitness-report-page .fitness-paper-schedule td {height:39px;font-size:19px;line-height:1.3}
   .fitness-report-page .fitness-paper-schedule tr:nth-child(even) {background:#f2f6f1}
   .fitness-paper-footer-grid:has(>div:only-child) {grid-template-columns:1fr;display:grid}
@@ -31382,7 +31392,7 @@ function getFitnessSheetCss() {
   .fitness-report-page.compact-log {padding:32px;gap:12px}
   .fitness-report-page.compact-log .fitness-paper-top :is(dt,dd) {padding:6px 12px;min-height:0}
   .fitness-report-page.compact-log .fitness-paper-tasks p {min-height:0;padding:5px 10px}
-  .fitness-report-page.compact-log .fitness-paper-summary .fitness-paper-kpi div {min-height:0;padding:8px}
+  .fitness-report-page.compact-log .performance .fitness-paper-kpi :is(th,td) {padding:4px 12px}
   .fitness-report-page.compact-log .fitness-paper-schedule td {height:32px;font-size:18px;padding:4px 8px}
   .fitness-report-page .fitness-paper-center-ops-table :is(th,td) {font-size:17px!important;padding:10px 4px!important;line-height:1.24!important}
   .fitness-report-page .fitness-paper-center-ops-table .fitness-paper-group-row th {font-size:19px!important}
@@ -31447,7 +31457,8 @@ function layoutFitnessSheets(container) {
       if (journal.scrollHeight <= limit) break;
       if (!row.cells[1].textContent.trim()) row.remove();
     }
-    // Prefer a single timeline. Move secondary sections before shrinking text.
+    // Keep a reference to the original order if the timeline needs its own page.
+    const sections = [...journal.children].filter(node => node.matches("section"));
     for (const selector of [".handover", ".fitness-paper-kpi", ".fitness-paper-tasks"]) {
       if (journal.scrollHeight <= 1820) break;
       const section = journal.querySelector(selector)?.closest("section");
@@ -31455,7 +31466,15 @@ function layoutFitnessSheets(container) {
     }
     // Keep every time row together. Only an exceptionally long narrative
     // needs a separate full-width schedule sheet.
-    if (journal.scrollHeight > 1920) extra.prepend(rows.closest("section"));
+    if (journal.scrollHeight > 1920) {
+      const timeline = rows.closest("section");
+      extra.prepend(timeline);
+      for (const section of sections) {
+        if (section === timeline || section.parentElement !== extra) continue;
+        journal.append(section);
+        if (journal.scrollHeight > 1920) extra.append(section);
+      }
+    }
   }
   if (journal.scrollHeight > 1920) {
     const ledger = journal.querySelector(".fitness-paper-contract-customer-table");

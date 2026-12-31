@@ -113,7 +113,10 @@ const server = spawn('/usr/bin/python3', ['-m','http.server','8823'], {cwd:requi
         if(Math.abs(box.height-box.width*297/210)>2||paper.bottom>box.bottom+2||paper.right>box.right+2)throw Error('preview overflow '+JSON.stringify([box,paper]));
       }
       if(sample.topTasks.length===18 && (count!==3 || sample.topTasks.some(t=>!preview.textContent.includes(t))))throw Error('task continuation missing');
-      if(sample.schedule.length===45 && (count!==3 || sample.schedule.some(r=>!preview.textContent.includes(r.text))))throw Error('overflow records missing');
+      if(sample.schedule.length===45 && (count!==3 ||
+        !frames[0].querySelector(".fitness-paper-kpi") || !frames[0].querySelector(".fitness-paper-tasks") ||
+        !frames[2].querySelector(".fitness-paper-schedule") || preview.querySelectorAll(".fitness-paper-schedule").length!==1 ||
+        sample.schedule.some(r=>!preview.textContent.includes(r.text))))throw Error('overflow records missing');
       sheet.hidden=true;sheet.classList.remove('is-open');
     }
     const out=[];

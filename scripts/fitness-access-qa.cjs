@@ -152,6 +152,8 @@ async function run(engine, width, trainer = false) {
       for (const count of [8, 12, 18, 24]) {
         const model = buildFitnessReportModel();
         if (isTrainer && model.writer !== "황보나린") throw Error("trainer name");
+        model.tomorrowTasks = count === 8 ? ["", "", ""] : ["다음 수업 확인"];
+        model.kpis[0][1] = "0/125";
         model.topTasks = Array(4).fill("오늘 예정 업무 확인 및 후속 조치");
         model.schedule = Array.from({ length: count }, (_, i) => ({
           time: String((i + 6) % 24).padStart(2, "0") + ":00", text: "QA-" + i + "-기록" + (count === 24 ? " 긴 업무 상세".repeat(32) : ""),
@@ -161,6 +163,11 @@ async function run(engine, width, trainer = false) {
           const root = host.attachShadow({ mode: "open" });
           root.innerHTML = "<style>" + getFitnessSheetCss() + "</style>" + renderFitnessReportTemplate(model);
           const pages = layoutFitnessSheets(root);
+          const score = root.querySelector(".fitness-paper-kpi table");
+          if (!score || score.rows.length !== model.kpis.length+1 ||
+              score.rows[1].cells[1].textContent !== "0" || score.rows[1].cells[2].textContent !== "125" ||
+              score.offsetWidth < score.parentElement.clientWidth-4) throw Error("daily and monthly columns");
+          if (count === 8 && !root.querySelector(".compact-plan .plan-empty")) throw Error("empty tomorrow plan");
           const rows = pages[0].querySelector(".fitness-paper-schedule tbody");
           if (root.querySelectorAll(".fitness-paper-kpi").length !== 1 ||
               root.querySelectorAll(".fitness-paper-tasks").length !== 2 ||

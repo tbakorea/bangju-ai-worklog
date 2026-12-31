@@ -136,10 +136,10 @@ async function checkResponsiveCoworkerWorkspace(browser) {
     layout: document.body.dataset.worklogLayout,
     selectorHidden: document.querySelector(".worklog-layout-selector")?.hidden,
     identity: document.getElementById("worklogIdentityBadge")?.dataset.ownership || "",
-    tabCount: document.querySelectorAll("[data-worklog-page-choice]").length,
+    tabs: [...document.querySelectorAll("[data-worklog-page-choice]")].map(tab=>tab.dataset.worklogPageChoice),
     fits: document.documentElement.scrollWidth <= window.innerWidth + 2,
   }));
-  if (phone.layout !== "portrait" || !phone.selectorHidden || phone.identity !== "mine" || phone.tabCount !== 4 || !phone.fits) {
+  if (phone.layout !== "portrait" || !phone.selectorHidden || phone.identity !== "mine" || phone.tabs.join(",") !== "common,daily,week,month,memo,coworker" || !phone.fits) {
     fail("phone worklog should force a compact portrait workspace with clear own-work identity", JSON.stringify(phone));
   }
 
@@ -2370,7 +2370,8 @@ async function checkBeyondCompanyPeerWorklogSharing(browser) {
       peerRole: "실장",
       peerWork: "TBA studio 운영, 인월바스 시스템 시공, 인테리어 시행",
       marker: "김성민 TBA 동료 업무",
-      expectFitness: false,
+      // 9879f9b: both approved Beyond profiles have read-only Fitness access.
+      expectFitness: true,
     },
   ];
 
@@ -2444,6 +2445,10 @@ async function checkBeyondCompanyPeerWorklogSharing(browser) {
         peerReadonly: !canEditCurrentWorklog("beyond-log")
           && Boolean(document.querySelector("#view-today .task-text-input")?.disabled),
         ownEditable: canEditEmployeeSlot(entry.ownId),
+        canReadFitness: canReadEmployeeWorklog("beyond-fitness-manager"),
+        canEditFitness: canEditEmployeeSlot("beyond-fitness-manager"),
+        pendingRead: canViewBeyondCompanyFitnessWorklogs({...state.profile,approvalStatus:"pending"}),
+        outsideRead: canViewBeyondCompanyFitnessWorklogs({org:"외부",workplace:"기타",approvalStatus:"approved"}),
         canEditPeer: canEditEmployeeSlot(entry.peerId)
       });
     })()`), item);
@@ -2452,6 +2457,7 @@ async function checkBeyondCompanyPeerWorklogSharing(browser) {
       || !result.accessibleGroups.includes("beyond")
       || result.accessibleGroups.includes("bangju")
       || Boolean(result.accessibleGroups.includes("fitness")) !== item.expectFitness
+      || result.canReadFitness !== item.expectFitness || result.canEditFitness || result.pendingRead || result.outsideRead
       || !result.coworkerIds.includes(item.peerId)
       || result.peerText !== item.marker
       || !result.peerReadonly || !result.ownEditable || result.canEditPeer) {
@@ -3203,7 +3209,11 @@ async function checkApprovedEmployeeWorklogEditMatrix(browser) {
     await page.waitForTimeout(350);
     const marker = `${testCase.label} 입력 저장`;
     await page.fill("#worklogTaskBoard .task-text-input", marker);
-    await page.waitForTimeout(300);
+    // The immediate per-user draft precedes the idle full-state write.
+    await page.waitForFunction(({id,marker})=>{
+      const stored=JSON.parse(localStorage.getItem("beyond-worklog-state-v1") || "{}");
+      return stored.employeeLogs?.[stored.selectedDateKey]?.[id]?.tasks?.[0]?.text === marker;
+    },{id:testCase.expectedEmployeeId,marker},{timeout:5000});
     const metrics = await page.evaluate((payload) => window.eval(`JSON.stringify({
       activeView: document.body.dataset.activeView,
       selectedEmployeeId: state.selectedEmployeeId,
@@ -3331,10 +3341,16 @@ async function checkPriorityCarryoverAndDateRules(browser) {
       isPostponedFromOtherDate: false
     }, sourceLog);
     document.body.appendChild(delegatedRow);
-    const delegatedDecoration = getComputedStyle(delegatedRow.querySelector(".task-text-input")).textDecorationLine;
+    const strike = getComputedStyle(delegatedRow.querySelector(".task-text-cell"),"::after");
+    const delegatedDecoration = strike.content !== "none" && parseFloat(strike.height) >= 1 &&
+      strike.backgroundColor.startsWith("rgba(201, 50, 43,") && strike.top !== "auto";
     const delegatedSelect = delegatedRow.querySelector(".priority-select");
     const statusOptionCounts = ["진행중", "위임", "연기", "취소"].map((value) => delegatedSelect.querySelectorAll('option[value="' + value + '"]').length);
     const postponedPreviewTask = { ...sourceLog.tasks[6] };
+    const sourceRow = renderWorklogTaskRow({
+      task: postponedPreviewTask, index:6, log:sourceLog, sourceDateKey,
+      isCarryover:false, isPostponedFromOtherDate:false
+    },sourceLog);
     const postponedPreviewRow = renderWorklogTaskRow({
       task: postponedPreviewTask,
       index: 6,
@@ -3345,6 +3361,8 @@ async function checkPriorityCarryoverAndDateRules(browser) {
     }, currentLog);
     document.body.appendChild(postponedPreviewRow);
     const postponedPreview = {
+      sourceStrike: sourceRow.classList.contains("status-postpone"),
+      sourceValue: sourceRow.querySelector(".priority-select")?.value,
       hasPostponeStrike: postponedPreviewRow.classList.contains("status-postpone"),
       selectedValue: postponedPreviewRow.querySelector(".priority-select")?.value || ""
     };
@@ -3431,6 +3449,8 @@ async function checkPriorityCarryoverAndDateRules(browser) {
       authState.saveTimers?.delete(dateKey);
     });
     const originalLeaveRequests = state.laborLeaveRequests;
+    const originalWeek = state.profile.weeklyWorkHours;
+    state.profile.weeklyWorkHours = {...bangjuFinanceWeekdayWorkHours};
     const delayTask = { id: "delay-day-task", priority: "A", text: "근무일 기준 지연 업무", status: "미완료", done: false };
     const delayInfo = getWorklogTaskDelayInfo(delayTask, "2026-08-03", "2026-08-07", "bangju-finance-manager");
     const terminalDelayInfo = getWorklogTaskDelayInfo(
@@ -3452,6 +3472,7 @@ async function checkPriorityCarryoverAndDateRules(browser) {
     ];
     const delayWithLeave = getWorklogTaskDelayInfo(delayTask, "2026-08-03", "2026-08-10", "bangju-finance-manager");
     state.laborLeaveRequests = originalLeaveRequests;
+    state.profile.weeklyWorkHours = originalWeek;
     const saturdayOnlyDelay = getWorklogTaskDelayInfo(
       delayTask,
       "2026-08-01",
@@ -3569,10 +3590,24 @@ async function checkPriorityCarryoverAndDateRules(browser) {
       getExecutiveWorklog(executiveCarryoverDeleteActiveDate),
       executiveCarryoverDeleteActiveDate
     ).find((ref) => ref.task.id === "executive-carryover-delete-copy");
-    const executiveCarryoverDeleteResult = removeExecutiveWorklogTaskRef(
-      executiveCarryoverDeleteRef,
-      getExecutiveWorklog(executiveCarryoverDeleteActiveDate)
-    );
+    const staleResult = removeExecutiveWorklogTaskRef({
+      ...executiveCarryoverDeleteRef,
+      task:{...executiveCarryoverDeleteRef.task,id:"no-longer-present"}
+    }, getExecutiveWorklog(executiveCarryoverDeleteActiveDate));
+    if (staleResult.ok || state.executiveWorklogs[executiveCarryoverDeleteSourceDate].tasks[0].carryoverDeletedFrom ||
+        state.executiveWorklogs[executiveCarryoverDeleteActiveDate].tasks[0].id !== "executive-carryover-delete-copy") {
+      throw Error("stale deletion affected the source or a different row");
+    }
+    const currentRows = state.executiveWorklogs[executiveCarryoverDeleteActiveDate].tasks;
+    currentRows.push({...currentRows[0]});
+    const duplicate = removeExecutiveWorklogTaskRef(executiveCarryoverDeleteRef,state.executiveWorklogs[executiveCarryoverDeleteActiveDate]);
+    if (duplicate.ok || !currentRows[0].text || state.executiveWorklogs[executiveCarryoverDeleteSourceDate].tasks[0].carryoverDeletedFrom) {
+      throw Error("ambiguous deletion must not touch either day");
+    }
+    currentRows.pop();
+    const normalized = getExecutiveWorklog(executiveCarryoverDeleteActiveDate);
+    if (normalized === executiveCarryoverDeleteRef.log) throw Error("fixture must replace the rendered diary");
+    const executiveCarryoverDeleteResult = removeExecutiveWorklogTaskRef(executiveCarryoverDeleteRef, normalized);
     const executiveCarryoverDeleteSourceTask = state.executiveWorklogs[executiveCarryoverDeleteSourceDate].tasks[0];
     const executiveCarryoverDeleteCurrentTask = state.executiveWorklogs[executiveCarryoverDeleteActiveDate].tasks[0];
     const executiveCarryoverDeleteRefs = getExecutiveWorklogTaskRefs(
@@ -3686,9 +3721,12 @@ async function checkPriorityCarryoverAndDateRules(browser) {
         saturdayOnlyDays: saturdayOnlyDelay.days,
         saturdayOnlyVisible: saturdayOnlyDelay.visible
       },
+      beforeCount:preInputReport.backlogCount,
+      afterCount:dailyInputReport.backlogCount,
       preInputReportTasks,
       dailyInputReportTasks,
       postponedPreview,
+      sourceUnchanged: postponedPreviewTask.status==="연기" && postponedPreviewTask.postponeDate==="2026-08-10",
       postponedMaterializedStatus: postponedMaterialized.status,
       postponedMaterializedDate: postponedMaterialized.postponeDate,
       within48Hours: isWithinWorklogEditWindow("2026-08-01", new Date(2026, 7, 3, 23, 59)),
@@ -3741,27 +3779,22 @@ async function checkPriorityCarryoverAndDateRules(browser) {
     || !parsed.carryoverDeleteActiveQueued) {
     fail("deleting a carried priority must hide it immediately and persist both the source and active worklog dates", metrics);
   }
-  const preInputReportTexts = parsed.preInputReportTasks.map((task) => task.text);
-  if (!preInputReportTexts.includes("미처리 이월 업무")
-    || !preInputReportTexts.includes("진행중 이월 업무")
-    || !preInputReportTexts.includes("공백 표기 진행 중 업무")
-    || preInputReportTexts.some((text) => ["완료 업무", "취소 업무", "위임 업무", "연기 업무"].includes(text))
-    || parsed.preInputReportTasks.some((task) => task.carryoverSourceDate !== "2026-08-02" || !task.detail.includes("이월"))) {
-    fail("opening a daily report before the first input should include only arrived unresolved carryover work", metrics);
-  }
-  const directReportTask = parsed.dailyInputReportTasks.find((task) => task.text === "오늘 직접 작성한 업무");
-  if (parsed.dailyInputReportTasks.length !== parsed.preInputReportTasks.length + 1
-    || !directReportTask || directReportTask.carryoverSourceDate
-    || preInputReportTexts.some((text) => !parsed.dailyInputReportTasks.some((task) => task.text === text))) {
-    fail("a report with daily input must keep the same arrived carryovers as the employee worklog", metrics);
+  // The diary exposes the three unresolved IDs checked above in a separate
+  // backlog. Counting them again as today's work inflated the report.
+  if (parsed.preInputReportTasks.length !== 0 || parsed.beforeCount !== 3 ||
+      parsed.afterCount !== 3 || parsed.dailyInputReportTasks.length !== 1 ||
+      parsed.dailyInputReportTasks[0].text !== "오늘 직접 작성한 업무" ||
+      parsed.dailyInputReportTasks[0].carryoverSourceDate) {
+    fail("report must separate backlog and today's input before and after typing", metrics);
   }
   if (parsed.futureBeforeArrival || !parsed.nextDayArrived || parsed.postponedBeforeDate
     || parsed.postponedDateArrived || parsed.postponedFutureDay || parsed.postponedNextDayArrived) {
     fail("priority work should roll one reached day at a time while a postponed source never auto-rolls over", metrics);
   }
-  if (!parsed.postponedPreview.hasPostponeStrike || parsed.postponedPreview.selectedValue !== "연기"
-    || parsed.postponedMaterializedStatus !== "연기" || parsed.postponedMaterializedDate !== "2026-08-10") {
-    fail("a postponed source should remain postponed and visibly struck through on its original date", metrics);
+  if (!parsed.sourceUnchanged || !parsed.postponedPreview.sourceStrike || parsed.postponedPreview.sourceValue !== "연기"
+    || parsed.postponedPreview.hasPostponeStrike || parsed.postponedPreview.selectedValue !== "C"
+    || parsed.postponedMaterializedStatus !== "미완료" || parsed.postponedMaterializedDate !== "") {
+    fail("postponement must strike only the original and keep the destination actionable", metrics);
   }
   const postponeSelection = parsed.postponedSelection;
   if (!postponeSelection.label || !postponeSelection.decoration.includes("line-through")
@@ -3793,7 +3826,7 @@ async function checkPriorityCarryoverAndDateRules(browser) {
     || parsed.targetStatus !== "완료" || parsed.targetSourceDate !== "2026-08-02") {
     fail("resolving a carryover should preserve the source and materialize today's event", metrics);
   }
-  if (parsed.delegatedClass !== "status-delegate" || !parsed.delegatedDecoration.includes("line-through")) {
+  if (parsed.delegatedClass !== "status-delegate" || !parsed.delegatedDecoration) {
     fail("delegated priority work should receive the red strike treatment", metrics);
   }
   if (parsed.delegatedSelectValue !== "위임"
@@ -3861,12 +3894,12 @@ async function checkPriorityCarryoverAndDateRules(browser) {
       ["김성민", "실장", "(주)비욘드컴퍼니", "TBA studio", "시공 상담", "ksm@example.com", "beyond-company-leader", "beyond-log"],
       ["추소영", "공유사업부 매니저", "(주)비욘드컴퍼니", "공유사업부", "공유오피스", "choo@example.com", "beyond-shared-manager", "beyond-log"],
       ["박주홍", "센터장", "비욘드 피트니스", "비욘드 피트니스", "운영총괄", "pjhong0@naver.com", "beyond-fitness-manager", "fitness-log"],
-      ["홍현규", "트레이너", "비욘드 피트니스", "비욘드 피트니스", "PT 회원관리", "gusrd1005@gmail.com", "fitness-trainer-1", "fitness-log"],
+      ["홍현규", "트레이너", "비욘드 피트니스", "비욘드 피트니스", "PT 회원관리", "gusrd1005@gmail.com", "fitness-trainer-1", "fitness-log", false],
       ["문성애", "인포데스크", "비욘드 피트니스", "비욘드 피트니스", "주중 인포", "moonseongae@example.com", "fitness-info-moonseongae", "fitness-log"],
       ["이다빈", "인포데스크", "비욘드 피트니스", "비욘드 피트니스", "토요일 인포", "idabin@example.com", "fitness-weekday-info-idabin", "fitness-log"],
-      ["김영채", "인포데스크", "비욘드 피트니스", "비욘드 피트니스", "일요일 인포", "yckim1558@naver.com", "fitness-info-kimyoungchae", "fitness-log"]
+      ["김영채", "인포데스크", "비욘드 피트니스", "비욘드 피트니스", "일요일 인포", "yckim1558@naver.com", "fitness-info-kimyoungchae", "fitness-log", false]
     ];
-    const results = cases.map(([name, role, org, workplace, primaryWork, email, expectedId, view], index) => {
+    const results = cases.map(([name, role, org, workplace, primaryWork, email, expectedId, view, expectedEditable=true], index) => {
       authState.user = { id: "future-user-" + index, email };
       state.profile = { ...defaultProfile, name, nickname: name, role, org, workplace, primaryWork, email, approvalStatus: "approved", accessPreset: "employee", permissions: {} };
       state.selectedDateKey = futureDate1;
@@ -3876,7 +3909,7 @@ async function checkPriorityCarryoverAndDateRules(browser) {
         state.fitnessWritableEmployeeId = expectedId;
         state.fitnessLogPage = getFitnessLogPages().findIndex((entry) => entry.id === expectedId);
       }
-      return { name, expectedId, mappedId: getProfileMappedEmployeeId(), editable: canEditCurrentWorklog(view) };
+      return { name, expectedId, expectedEditable, mappedId: getProfileMappedEmployeeId(), editable: canEditCurrentWorklog(view) };
     });
     authState.saveTimers?.forEach((timer) => clearTimeout(timer));
     authState.saveTimers = new Map();
@@ -3894,9 +3927,9 @@ async function checkPriorityCarryoverAndDateRules(browser) {
     return JSON.stringify({ results, queuedDates, expectedDates: [futureDate1, futureDate2] });
   })()`));
   const futureMatrix = JSON.parse(employeeFutureMatrix);
-  const brokenFutureEmployees = futureMatrix.results.filter((item) => item.mappedId !== item.expectedId || !item.editable);
+  const brokenFutureEmployees = futureMatrix.results.filter((item) => item.mappedId !== item.expectedId || item.editable !== item.expectedEditable);
   if (brokenFutureEmployees.length) {
-    fail("every mapped employee should be able to edit only their own future worklog", JSON.stringify(brokenFutureEmployees));
+    fail("active staff can edit their future worklog and departed slots stay locked", JSON.stringify(brokenFutureEmployees));
   }
   if (futureMatrix.queuedDates.join(",") !== futureMatrix.expectedDates.join(",")) {
     fail("rapid date navigation must not cancel a pending future-date remote save", employeeFutureMatrix);
@@ -4615,6 +4648,7 @@ async function checkSectionChromeReleasePolish(browser) {
     localStorage.setItem("beyond-worklog-global-view-mode", "ceo");
   });
   await page.reload({ waitUntil: "domcontentloaded" });
+  await page.locator("#worklogOpening").waitFor({state:"detached",timeout:3500});
   await page.evaluate(() => {
     document.body.classList.add("physical-phone-device");
     document.body.dataset.layoutMode = "phone";
@@ -4624,7 +4658,11 @@ async function checkSectionChromeReleasePolish(browser) {
   const views = ["bangju-log", "beyond-log", "fitness-log", "attendance", "report", "settings", "auth", "staff", "ai"];
   for (const view of views) {
     await page.evaluate((targetView) => window.switchView?.(targetView), view);
-    await page.waitForTimeout(220);
+    // Wait for the menu to finish moving with the section before measuring it.
+    await page.waitForFunction(() => {
+      const rect = document.querySelector(".worklog-view.is-active .section-menu-dock #settingsGearButton")?.getBoundingClientRect();
+      return rect && rect.width && rect.top >= 0 && rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
+    },null,{timeout:2500});
     const metrics = await page.evaluate(() => {
       const panel = document.querySelector(".worklog-view.is-active");
       const dock = panel?.querySelector(".section-menu-dock");
@@ -4986,11 +5024,15 @@ async function checkFitnessCenterReportConfirmation(browser) {
     managerClassStats: (() => {
       const employee = getFitnessCenterEmployees().find((item) => item.id === "beyond-fitness-manager");
       const model = buildFitnessReportModel({ employee, dateKey: "2026-07-24", isCenter: false });
+      const doc = new DOMParser().parseFromString(renderFitnessReportTemplate(model), "text/html");
+      const table = doc.querySelector(".fitness-paper-kpi table");
       return {
         stats: model.classStats,
         labels: model.kpis.map(([label]) => label),
         values: model.kpis.map(([, value]) => value),
-        html: renderFitnessReportTemplate(model),
+        html: doc.body.innerHTML,
+        headers: [...table.tHead.rows[0].cells].map(cell=>cell.textContent),
+        rendered: [...table.tBodies[0].rows].map(row=>[...row.cells].map(cell=>cell.textContent)),
       };
     })(),
   }));
@@ -5050,9 +5092,10 @@ async function checkFitnessCenterReportConfirmation(browser) {
     || before.managerClassStats.values[4] !== "0/0"
     || before.managerClassStats.values[5] !== "0/0"
     || before.managerClassStats.values[6] !== "1/1"
-    || !before.managerClassStats.html.includes("당일/월누계")
-    || !before.managerClassStats.html.includes("2/5")
-    || !before.managerClassStats.html.includes("0/1")) {
+    || before.managerClassStats.headers.join(",") !== "개인 실적,당일,월누계"
+    || before.managerClassStats.rendered.length !== 7
+    || before.managerClassStats.rendered.some(([label,day,month],i) =>
+      label !== before.managerClassStats.labels[i] || day+"/"+month !== before.managerClassStats.values[i])) {
     fail("personal fitness report should show every performance count as today/month totals", JSON.stringify(before.managerClassStats));
   }
   [
